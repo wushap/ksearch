@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ksearch.config import (
+from ksearch.configuration import (
     DEFAULT_CONFIG,
     load_config,
     merge_config,
@@ -33,6 +33,21 @@ def test_default_config_structure():
         "vector": 0.4,
         "count": 0.3,
         "coverage": 0.3,
+    }
+    assert DEFAULT_CONFIG["eval_thresholds"] == {
+        "recall_at_5_min": 0.8,
+        "faithfulness_min": 0.85,
+        "faithfulness_max_drop": 0.03,
+        "context_relevance_min": 0.8,
+    }
+    assert DEFAULT_CONFIG["max_graph_hops"] == 2
+    assert DEFAULT_CONFIG["allow_web_expansion"] is True
+    assert DEFAULT_CONFIG["compile_web_results"] is True
+    assert DEFAULT_CONFIG["wiki_retrieval_weights"] == {
+        "bm25": 0.35,
+        "vector": 0.35,
+        "link_graph": 0.2,
+        "freshness": 0.1,
     }
 
 
@@ -165,6 +180,17 @@ def test_merge_config_overrides_optimization_keys():
     result = merge_config(cli_args, {}, DEFAULT_CONFIG)
     assert result["optimization_enabled"] is True
     assert result["optimization_model"] == "llama3"
+
+
+def test_merge_config_preserves_eval_threshold_overrides():
+    result = merge_config(
+        {},
+        {"eval_thresholds": {"recall_at_5_min": 0.9, "faithfulness_min": 0.92}},
+        DEFAULT_CONFIG,
+    )
+
+    assert result["eval_thresholds"]["recall_at_5_min"] == 0.9
+    assert result["eval_thresholds"]["faithfulness_min"] == 0.92
 
 
 def test_root_config_example_matches_default_config():

@@ -7,10 +7,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, Optional
 
-from ksearch.config import expand_path
+from ksearch.configuration import expand_path
 from ksearch.debug_logging import log_event
 from ksearch.embeddings import build_kbase_embedding_function
 from ksearch.knowledge.chunking import chunk_text
+from ksearch.knowledge.collections import layer_for_collection, normalize_vector_payload
 from ksearch.knowledge.vector_store import KnowledgeVectorStore
 
 
@@ -32,6 +33,7 @@ class KnowledgeService:
     ):
         self.mode = mode
         self.vector_store = vector_store
+        self.layer = layer_for_collection(vector_store.collection_name)
         self.embed_text = embed_text
         self.id_generator = id_generator
         self.entry_cls = entry_cls
@@ -54,6 +56,7 @@ class KnowledgeService:
         metadata: dict = None,
         chunk_size: int = 1000,
         chunk_overlap: int = 200,
+        content_cleaner: Optional[Callable[[str], str]] = None,
         chunker: Optional[Callable[[str, int, int], list[str]]] = None,
         id_generator: Optional[Callable[[str, str, int], str]] = None,
         entry_storer: Optional[Callable[[list], None]] = None,
@@ -64,6 +67,8 @@ class KnowledgeService:
 
         with open(file_path, "r", encoding="utf-8") as handle:
             content = handle.read()
+        if content_cleaner:
+            content = content_cleaner(content)
 
         lines = content.split("\n")
         title = None
@@ -309,6 +314,18 @@ class KnowledgeService:
         ids = [e.id for e in entries]
         documents = [e.content for e in entries]
         metadatas = [self._entry_metadata(e) for e in entries]
+        if self.layer:
+            metadatas = [
+                normalize_vector_payload(
+                    metadata,
+                    layer=self.layer,
+                    content=entry.content,
+                    path=entry.file_path,
+                    source_id=entry.id,
+                    wiki_page_id=entry.id,
+                )
+                for entry, metadata in zip(entries, metadatas)
+            ]
         embed_fn = embedding_fn or self.embed_text
         embeddings = [embed_fn(d) for d in documents]
 

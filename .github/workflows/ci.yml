@@ -1,0 +1,84 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install dependencies
+        run: uv sync --extra all
+
+      - name: Unit tests
+        run: uv run pytest -q
+
+      - name: Style and syntax lint
+        run: |
+          uv run python -m compileall -q src tests
+          uvx ruff check \
+            src/ksearch/wiki \
+            src/ksearch/testing \
+            src/ksearch/mcp \
+            src/ksearch/cli/evals.py \
+            src/ksearch/cli/wiki.py \
+            tests/test_example_sandbox.py \
+            tests/test_mcp_server.py \
+            tests/test_eval_runner.py \
+            tests/test_eval_judge.py
+
+      - name: Type check
+        run: |
+          uvx mypy \
+            --ignore-missing-imports \
+            --follow-imports=skip \
+            src/ksearch/wiki \
+            src/ksearch/testing \
+            src/ksearch/mcp \
+            src/ksearch/cli/evals.py \
+            src/ksearch/cli/wiki.py
+
+      - name: Wiki fixture lint
+        run: uv run ksearch wiki lint --root examples/llm-wiki --format json
+
+      - name: Offline eval smoke
+        run: |
+          mkdir -p artifacts
+          uv run ksearch test-evals \
+            --offline \
+            --golden-path examples/llm-wiki/evals/eval_golden_set.json \
+            --format json \
+            --output-path artifacts/eval-report.json
+
+      - name: Upload eval report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: artifacts/eval-report.json
+          if-no-files-found: warn
+
+      - name: Package build
+        run: uv build
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error

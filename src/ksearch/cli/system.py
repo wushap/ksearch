@@ -6,16 +6,16 @@ import os
 import typer
 from rich.table import Table
 
-from ksearch.cache import CacheManager
+from ksearch.cache_layer import CacheManager
 from ksearch.cli_common import build_stats_table, console, format_size
-from ksearch.config import expand_path, init_default_config, load_config
+from ksearch.configuration import expand_path, init_default_config, load_config
 from ksearch.debug_logging import (
     log_command_failure,
     log_command_start,
     log_command_success,
 )
 from ksearch.embeddings import EmbeddingGenerator
-from ksearch.kbase import KnowledgeBase
+from ksearch.knowledge.base import KnowledgeBase
 
 
 def register_stats_command(app: typer.Typer) -> None:

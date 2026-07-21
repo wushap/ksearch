@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from ksearch.cache import CacheManager
+from ksearch.cache_layer import CacheManager
 from ksearch.converter import ContentConverter
 from ksearch.debug_logging import log_event
 from ksearch.models import ResultEntry, SearchResult

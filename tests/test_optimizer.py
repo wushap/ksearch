@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from ksearch.content_optimization.optimizer import ContentOptimizer
+from ksearch.content_optimization.optimizer import format_structured_report, save_structured_report
 from ksearch.models import OptimizationResult, QualityAssessment, ResultEntry
+from ksearch.storage.layout import StorageResolver
+from ksearch.wiki.bootstrap import SCHEMA_JSON, WikiBootstrapper
+from ksearch.wiki.page import WikiPage
+from tests.test_wiki_lint import VALID_BODY, write_page
 
 
 def _make_result(content: str, title: str = "Test") -> ResultEntry:
@@ -116,3 +121,66 @@ class TestContentOptimizer:
             optimizer.optimize("test query", search_fn)
 
         assert any(call.args[1] == "optimization_start" for call in log_event.call_args_list)
+
+
+def _optimization_result(content: str = "Agent memory stores context. [source: sha256:abc123]") -> OptimizationResult:
+    return OptimizationResult(
+        original_query="agent memory",
+        final_content=content,
+        quality=QualityAssessment(
+            action="COMPLETE",
+            confidence=0.84,
+            gaps=[],
+            refinement_query="",
+            summary="Agent memory report summary.",
+        ),
+        iterations_used=1,
+        elapsed_seconds=0.5,
+        refinement_history=[{"iteration": 1, "confidence": 0.84, "action": "COMPLETE", "gaps": []}],
+    )
+
+
+def test_format_structured_report_is_valid_wiki_report(tmp_path):
+    resolver = StorageResolver(store_root=tmp_path / "store", env={})
+    WikiBootstrapper(resolver).bootstrap()
+
+    markdown = format_structured_report(
+        _optimization_result(),
+        resolver=resolver,
+        obsidian_compatible=True,
+        generated_at="2026-05-26T12:00:00Z",
+    )
+    page = WikiPage.from_text(markdown)
+
+    assert page.frontmatter.type == "report"
+    assert page.frontmatter.title == "Research Report: Agent Memory"
+    assert page.frontmatter.sources == ["sha256:abc123"]
+    assert page.frontmatter.confidence_score == 0.84
+    assert "## Entity Graph Used" in page.body
+    assert "[[Agent Memory]]" in page.body
+    page.validate(json.loads(SCHEMA_JSON))
+
+
+def test_save_structured_report_writes_wiki_report_and_log(tmp_path):
+    resolver = StorageResolver(store_root=tmp_path / "store", env={})
+    WikiBootstrapper(resolver).bootstrap()
+    write_page(
+        tmp_path / "store",
+        "wiki/concepts/agent-memory.md",
+        page_id="concept-agent-memory",
+        title="Agent Memory",
+        body=VALID_BODY,
+    )
+
+    saved = save_structured_report(
+        _optimization_result(),
+        resolver,
+        obsidian_compatible=True,
+        generated_at="2026-05-26T12:00:00Z",
+    )
+
+    assert saved.path == tmp_path / "store" / "wiki" / "reports" / "report-agent-memory-20260526120000.md"
+    page = WikiPage.load(saved.path)
+    assert page.frontmatter.type == "report"
+    assert "[[Agent Memory]]" in page.body
+    assert "optimize_report" in (tmp_path / "store" / "wiki" / "log.md").read_text(encoding="utf-8")

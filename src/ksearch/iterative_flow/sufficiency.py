@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from ksearch.kbase import KnowledgeBaseSearchResult
+from ksearch.knowledge.base import KnowledgeBaseSearchResult
 
 
 class SufficiencyEvaluator:

@@ -37,6 +37,45 @@ class TestOllamaChatClient:
         body = mock_post.call_args[1]["json"]
         assert body["format"] == "json"
 
+    def test_chat_openai_compatible_request(self):
+        client = OllamaChatClient(
+            model="google/gemma-4-e4b",
+            ollama_url="http://127.0.0.1:12345",
+            api_format="openai",
+        )
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"choices": [{"message": {"content": "cleaned"}}]}
+
+        with patch("ksearch.content_optimization.ollama_client.requests.post", return_value=mock_response) as mock_post:
+            result = client.chat([{"role": "user", "content": "Hi"}], format_json=True)
+
+        assert result == "cleaned"
+        assert mock_post.call_args[0][0] == "http://127.0.0.1:12345/v1/chat/completions"
+        body = mock_post.call_args[1]["json"]
+        assert body["model"] == "google/gemma-4-e4b"
+        assert body["response_format"] == {"type": "json_object"}
+
+    def test_chat_openai_compatible_json_schema_retry(self):
+        client = OllamaChatClient(api_format="openai")
+        bad_response = MagicMock()
+        bad_response.status_code = 400
+        bad_response.text = "'response_format.type' must be 'json_schema' or 'text'"
+        ok_response = MagicMock()
+        ok_response.status_code = 200
+        ok_response.json.return_value = {"choices": [{"message": {"content": "{}"}}]}
+
+        with patch(
+            "ksearch.content_optimization.ollama_client.requests.post",
+            side_effect=[bad_response, ok_response],
+        ) as mock_post:
+            result = client.chat([{"role": "user", "content": "JSON"}], format_json=True)
+
+        assert result == "{}"
+        assert mock_post.call_count == 2
+        retry_body = mock_post.call_args[1]["json"]
+        assert retry_body["response_format"]["type"] == "json_schema"
+
     def test_chat_temperature_override(self):
         client = OllamaChatClient(temperature=0.3)
         mock_response = MagicMock()
@@ -98,7 +137,21 @@ class TestOllamaChatClient:
             result = client.health_check()
 
         assert result["ollama"] is True
+        assert result["server_available"] is True
         assert result["model_available"] is True
+
+    def test_health_check_openai_compatible_ok(self):
+        client = OllamaChatClient(model="google/gemma-4-e4b", ollama_url="http://127.0.0.1:12345", api_format="openai")
+        mock_models = MagicMock()
+        mock_models.status_code = 200
+        mock_models.json.return_value = {"data": [{"id": "google/gemma-4-e4b"}]}
+
+        with patch("ksearch.content_optimization.ollama_client.requests.get", return_value=mock_models):
+            result = client.health_check()
+
+        assert result["server_available"] is True
+        assert result["model_available"] is True
+        assert result["resolved_api_format"] == "openai"
 
     def test_health_check_model_missing(self):
         client = OllamaChatClient(model="gemma4:e2b")

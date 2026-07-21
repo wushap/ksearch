@@ -10,11 +10,13 @@ from typer.core import TyperGroup
 from ksearch.cli_kbase import register_kbase_commands
 from ksearch.cli_optimize import register_optimize_command
 from ksearch.cli_search import register_search_command
+from ksearch.cli.evals import register_eval_command
 from ksearch.cli_system import (
     register_config_command,
     register_health_command,
     register_stats_command,
 )
+from ksearch.cli.wiki import register_wiki_commands
 from ksearch.debug_logging import (
     finish_debug_session,
     log_event,
@@ -37,7 +39,9 @@ app = typer.Typer(
     help="Personal knowledge base with web search - CLI tool",
 )
 kbase_app = typer.Typer(name="kbase", help="kbase operations")
+wiki_app = typer.Typer(name="wiki", help="Markdown wiki operations")
 app.add_typer(kbase_app, name="kbase")
+app.add_typer(wiki_app, name="wiki")
 
 
 def _root_argv(ctx: typer.Context) -> list[str]:
@@ -50,7 +54,7 @@ def _root_command(argv: list[str]) -> str:
         return ""
 
     command = tokens[0]
-    if command == "kbase":
+    if command in {"kbase", "wiki"}:
         for token in tokens[1:]:
             if token.startswith("-"):
                 continue
@@ -107,7 +111,9 @@ register_stats_command(app)
 register_config_command(app)
 register_health_command(app)
 register_kbase_commands(kbase_app)
+register_wiki_commands(wiki_app)
 register_optimize_command(app)
+register_eval_command(app)
 
 
 def main():

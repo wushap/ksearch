@@ -1,8 +1,8 @@
-# kbase
+# ksearch
 
 [English](./README.md) | 简体中文
 
-`ksearch` 是一个面向研究和知识积累的 CLI 工具，把本地缓存、知识库语义检索和实时网络搜索整合到同一条工作流里。
+`ksearch` 是一个面向研究和知识积累的 CLI 工具，把本地缓存、知识库语义检索、混合检索与重排、实时网络搜索和本地优先 Markdown Wiki 整合到同一条工作流里。
 
 它不是一次性搜索工具，而是一个持续积累知识的闭环：
 
@@ -15,7 +15,7 @@
 ## 为什么这个项目有价值
 
 普通搜索 CLI 的终点通常是“返回结果”。  
-`kbase` 的目标是把每次搜索都变成未来可复用的本地知识资产。
+`ksearch` 的目标是把每次搜索都变成未来可复用的本地知识资产。
 
 它适合：
 
@@ -37,6 +37,10 @@
 ### 支持迭代式 kbase-first 搜索
 
 先查 kbase，再评估是否足够；只有本地知识不足时才扩展网页，并把新结果回灌到缓存和 kbase。
+
+### 支持 hybrid 检索和 Ollama rerank
+
+启用 kbase 后，`ksearch` 可以把 BM25 和向量检索融合起来，再用 Ollama 聊天模型对候选片段做重排，最后返回更靠前的结果。
 
 ### 正文清洗质量更高
 
@@ -75,6 +79,10 @@ kbase 会记录 embedding model 和 dimension。切模型或维度时，如果�
 6. 重复直到达到置信度阈值或最大迭代次数
 7. 合成最终优化内容
 
+### 可复利 LLM Wiki
+
+`ksearch wiki` 会把原始证据编译成可审计的 Markdown 知识图谱。`raw/` 保存不可变快照，`wiki/` 保存编译后的知识页，`schema/` 保存 schema、agent 规则和页面模板。Markdown Wiki 是可信源；向量库、图导出和索引都是可重建的派生层。
+
 ## 安装
 
 基础安装：
@@ -87,10 +95,14 @@ uv sync
 
 ```bash
 uv pip install -e ".[qdrant]"
+uv pip install -e ".[chroma]"
+uv pip install -e ".[sentence-transformers]"
 uv pip install -e ".[ollama]"
 uv pip install -e ".[crawl4ai]"
 uv pip install -e ".[all]"
 ```
+
+`ksearch search` 会在运行时探测可选能力。如果配置的 kbase、rerank 模型或 iterative optimization 模型不可用，默认搜索路径会自动关闭该阶段并继续执行；如果你显式传入 `--kbase`、`--iterative` 或 `--rerank`，命令则会直接失败并给出探测错误。
 
 ## 快速开始
 
@@ -114,6 +126,12 @@ ksearch search "vector database" --verbose
 
 ```bash
 ksearch stats
+```
+
+服务检查：
+
+```bash
+ksearch health
 ```
 
 ## 常见工作流
@@ -158,6 +176,8 @@ ksearch optimize "python asyncio best practices"
 
 使用本地 LLM（通过 Ollama）迭代评估搜索结果质量，识别信息缺口，并持续优化直到达到置信度阈值。需要 Ollama 并已拉取 `gemma4:e2b` 模型。
 
+默认情况下，kbase rerank 和 iterative 搜索后的内容优化也会复用这类 Ollama 聊天模型。
+
 ```bash
 # 自定义参数优化
 ksearch optimize "rust async runtime" --model gemma4:e2b --max-iterations 5 --confidence 0.9
@@ -174,6 +194,32 @@ ksearch optimize "distributed systems" --verbose
 ```bash
 ollama pull gemma4:e2b
 ```
+
+### 6. LLM Wiki 模式
+
+```bash
+ksearch wiki bootstrap
+ksearch wiki ingest-file ./notes/api-change.md
+ksearch wiki lint
+ksearch wiki search "agent memory" --json
+ksearch wiki query "what changed in Example API?"
+ksearch wiki export --format markdown --out ./dist/wiki --zip
+```
+
+离线示例沙盒：
+
+```bash
+uv run ksearch wiki lint --root examples/llm-wiki --format json
+uv run ksearch wiki export --root examples/llm-wiki --format graph-json --out /tmp/ksearch-example-graph.json --json
+uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.json --format json
+```
+
+更多文档：
+
+- [LLM Wiki 模式](docs/llm-wiki-mode.md)
+- [CLI 参考](docs/cli.md)
+- [离线 Evals](docs/evals.md)
+- [v0.3 迁移指南](docs/migration-v0.3.md)
 
 ## 知识库命令
 
@@ -203,6 +249,7 @@ ksearch kbase reset --confirm --embedding-model nomic-embed-text --embedding-dim
 
 - `--iterative` 必须和 `--kbase chroma` 或 `--kbase qdrant` 一起使用
 - 迭代模式会保留网页缓存，因此后续搜索可以复用这些内容
+- 当 `optimization_enabled=true` 时，iterative 搜索还会对合并后的结果做一次 Ollama 后处理；默认 `search` 路径会在模型不可用时自动关闭这一步
 
 ## Embedding 模型切换
 
@@ -225,6 +272,7 @@ ksearch kbase ingest ~/notes --source logseq
 ```bash
 docker compose up -d
 docker exec ksearch-ollama ollama pull nomic-embed-text
+docker exec ksearch-ollama ollama pull gemma4:e2b
 ```
 
 默认地址：
@@ -290,12 +338,33 @@ docker exec ksearch-ollama ollama pull nomic-embed-text
   "bm25_top_k": 20,
   "vector_top_k": 20,
   "rrf_k": 60,
+  "max_graph_hops": 2,
+  "allow_web_expansion": true,
+  "compile_web_results": true,
+  "wiki_retrieval_weights": {
+    "bm25": 0.35,
+    "vector": 0.35,
+    "link_graph": 0.2,
+    "freshness": 0.1
+  },
   "optimization_enabled": true,
   "optimization_model": "gemma4:e2b",
+  "optimization_api_format": "ollama",
+  "optimization_url": null,
   "optimization_max_iterations": 3,
   "optimization_confidence_threshold": 0.8,
   "optimization_max_time_seconds": 120,
-  "optimization_temperature": 0.3
+  "optimization_temperature": 0.3,
+  "eval_thresholds": {
+    "recall_at_5_min": 0.8,
+    "faithfulness_min": 0.85,
+    "faithfulness_max_drop": 0.03,
+    "context_relevance_min": 0.8
+  },
+  "kbase_clean_enabled": false,
+  "kbase_clean_model": null,
+  "kbase_clean_url": null,
+  "kbase_clean_api_format": null
 }
 ```
 
@@ -360,16 +429,38 @@ docker exec ksearch-ollama ollama pull nomic-embed-text
 | `vector_top_k` | `20` | 大于等于 1 的整数 | 混合检索时参与融合的向量候选数量。 |
 | `rrf_k` | `60` | 大于等于 1 的整数 | BM25 和向量结果做 RRF 融合时使用的常数。 |
 
+#### Wiki 运行时
+
+| 配置项 | 默认值 | 可选值 / 类型 | 用处 |
+| --- | --- | --- | --- |
+| `store_root` | `~/.ksearch/store` | 路径字符串 | Raw / Wiki / Schema / Indexes / Evals 的根目录，也可用 `KSEARCH_STORE_ROOT` 覆盖。 |
+| `max_graph_hops` | `2` | 大于等于 0 的整数 | Wiki 搜索和查询时沿 `[[wikilink]]` 扩展的最大跳数。 |
+| `allow_web_expansion` | `true` | 布尔值 | iterative 搜索在本地 wiki/kbase 不足时是否允许扩展到网页。 |
+| `compile_web_results` | `true` | 布尔值 | iterative 网页结果是否注册为 raw snapshot 并编译进 wiki。 |
+| `wiki_retrieval_weights` | `{"bm25": 0.35, "vector": 0.35, "link_graph": 0.2, "freshness": 0.1}` | 对象 | 离线 wiki 检索的权重配置。 |
+
 #### 内容优化
 
 | 配置项 | 默认值 | 可选值 / 类型 | 用处 |
 | --- | --- | --- | --- |
 | `optimization_enabled` | `true` | 布尔值 | 开启 iterative 搜索结果的后处理优化。默认 `search` 会在 Ollama 优化模型不可用时自动关闭它。 |
 | `optimization_model` | `gemma4:e2b` | 模型名字符串 | 内容优化和质量评估循环使用的 Ollama 模型名。 |
+| `optimization_api_format` | `ollama` | `ollama` 或兼容适配器名 | 优化模型客户端使用的 API 格式。 |
+| `optimization_url` | `null` | URL 字符串或 null | 优化模型端点覆盖值。 |
 | `optimization_max_iterations` | `3` | 大于等于 1 的整数 | 内容优化最多允许的 refinement 轮数。 |
 | `optimization_confidence_threshold` | `0.8` | `0.0` 到 `1.0` 的浮点数 | 当评估器置信度达到该阈值时停止继续 refinement。 |
 | `optimization_max_time_seconds` | `120` | 秒数整数 | 单次优化请求的总时间预算。 |
 | `optimization_temperature` | `0.3` | 大于等于 `0.0` 的浮点数 | 优化模型的采样温度。 |
+
+#### Evals 与入库清洗
+
+| 配置项 | 默认值 | 可选值 / 类型 | 用处 |
+| --- | --- | --- | --- |
+| `eval_thresholds` | 见 `config.example.json` | 对象 | 离线 eval 的 recall 和 judge 漂移阈值。 |
+| `kbase_clean_enabled` | `false` | 布尔值 | 是否在 kbase ingest 时启用可选 LLM 清洗。 |
+| `kbase_clean_model` | `null` | 模型名或 null | 可选 kbase 清洗使用的模型。 |
+| `kbase_clean_url` | `null` | URL 字符串或 null | 可选 kbase 清洗端点。 |
+| `kbase_clean_api_format` | `null` | 适配器名或 null | 可选 kbase 清洗 API 格式。 |
 
 #### 兼容旧字段
 
@@ -403,7 +494,24 @@ CLI 参数 > 配置文件 > 默认值
 - `--embedding-model`: 指定 kbase embedding 模型
 - `--embedding-dimension`: 指定 kbase embedding 维度
 - `--iterative`: 启用迭代式 kbase-first 搜索
+- `--hybrid` / `--no-hybrid`: 切换 kbase 内部的 BM25 + 向量混合检索
+- `--rerank` / `--no-rerank`: 切换 kbase 结果上的 Ollama 重排
+- `--ollama-url`: 把 embedding、rerank 和 optimization 指向非默认 Ollama 地址
 - `--verbose`, `-v`: 输出详细执行信息
+- 根命令 `--debug`: 把单次运行的调试产物写入 `~/.ksearch/debug/cli-<time>/`
+
+### `ksearch wiki` 命令
+
+- `bootstrap`: 创建 Raw / Wiki / Schema 目录
+- `ingest-file`, `ingest-url`: 注册不可变 raw 证据，并可选择自动 compile
+- `compile`: 把已注册 source 编译成 wiki 页面
+- `search`, `query`: 纯本地 wiki 检索，不访问网页或模型
+- `lint`: 检查 schema、链接、来源、矛盾和索引
+- `trace`: 从带来源标记的 wiki 行追溯到 raw 证据
+- `reindex`, `index-status`, `index rebuild`, `index check`: 重建或检查派生索引
+- `log tail`, `log grep`: 查看 `wiki/log.md`
+- `sources list`, `sources export`: 查看或导出 raw source registry
+- `export`: 导出 Markdown bundle、graph JSON 或 Mermaid 图
 
 ### `ksearch optimize` 参数
 
@@ -420,6 +528,13 @@ CLI 参数 > 配置文件 > 默认值
 
 ```bash
 uv run pytest -q
+```
+
+离线 eval：
+
+```bash
+uv run ksearch test-evals --format json
+uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.json --format json
 ```
 
 真实 Ollama + SearXNG 端到端测试：

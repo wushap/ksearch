@@ -6,8 +6,9 @@ import typer
 from rich.panel import Panel
 
 from ksearch.cli_common import console
-from ksearch.config import DEFAULT_CONFIG, load_config, merge_config
+from ksearch.configuration import DEFAULT_CONFIG, load_config, merge_config
 from ksearch.content_optimization import ContentOptimizer, OllamaChatClient, QualityEvaluator
+from ksearch.content_optimization.optimizer import format_structured_report, save_structured_report
 from ksearch.converter import ContentConverter
 from ksearch.debug_logging import (
     log_command_failure,
@@ -15,8 +16,9 @@ from ksearch.debug_logging import (
     log_command_success,
 )
 from ksearch.models import ResultEntry
-from ksearch.search import SearchEngine
+from ksearch.searching import SearchEngine
 from ksearch.searxng import SearXNGClient
+from ksearch.storage.layout import StorageResolver
 
 
 def register_optimize_command(app: typer.Typer) -> None:
@@ -26,10 +28,16 @@ def register_optimize_command(app: typer.Typer) -> None:
     def optimize(
         query: str = typer.Argument(..., help="Search query to optimize results for"),
         model: str = typer.Option(None, "--model", help="Ollama model for optimization"),
+        api_format: str = typer.Option(None, "--api-format", help="Chat API format: ollama, openai, or auto"),
+        chat_url: str = typer.Option(None, "--chat-url", help="Chat API base URL"),
         max_iterations: int = typer.Option(None, "--max-iterations", "-i", help="Max refinement iterations"),
         confidence: float = typer.Option(None, "--confidence", "-c", help="Quality confidence threshold"),
         temperature: float = typer.Option(None, "--temperature", help="LLM temperature"),
         file_path: str = typer.Option(None, "--file", help="Optimize a local file instead of searching"),
+        output_format: str = typer.Option("text", "--format", help="Output format: text or markdown"),
+        save_report: bool = typer.Option(False, "--save-report", help="Save a structured report under wiki/reports"),
+        obsidian_compatible: bool = typer.Option(False, "--obsidian-compatible", help="Use Obsidian wikilinks in structured report output"),
+        root: str = typer.Option(None, "--root", help="Wiki store root for report saving"),
         verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
     ):
         """Optimize search results using AI iterative refinement."""
@@ -38,6 +46,8 @@ def register_optimize_command(app: typer.Typer) -> None:
         cli_args = {"optimization_enabled": True, "verbose": verbose}
         optional_values = {
             "optimization_model": model,
+            "optimization_api_format": api_format,
+            "optimization_url": chat_url,
             "optimization_max_iterations": max_iterations,
             "optimization_confidence_threshold": confidence,
             "optimization_temperature": temperature,
@@ -53,25 +63,28 @@ def register_optimize_command(app: typer.Typer) -> None:
             command_context={
                 "query": query,
                 "file_path": file_path,
+                "save_report": save_report,
                 "verbose": verbose,
             },
         )
 
-        ollama_url = config.get("ollama_url", "http://localhost:11434")
+        ollama_url = config.get("optimization_url") or config.get("ollama_url", "http://localhost:11434")
         opt_model = config.get("optimization_model", "gemma4:e2b")
         opt_temperature = config.get("optimization_temperature", 0.3)
+        opt_api_format = config.get("optimization_api_format", "ollama")
 
         try:
             client = OllamaChatClient(
                 model=opt_model,
                 ollama_url=ollama_url,
                 temperature=opt_temperature,
+                api_format=opt_api_format,
             )
 
             health = client.health_check()
-            if not health["ollama"]:
+            if not health.get("server_available"):
                 message = health.get("error") or f"Ollama not available at {ollama_url}"
-                console.print(f"[red]Ollama not available at {ollama_url}[/red]")
+                console.print(f"[red]Chat API not available at {ollama_url}[/red]")
                 if health.get("error"):
                     console.print(f"[red]  Error: {health['error']}[/red]")
                 log_command_failure(
@@ -81,9 +94,10 @@ def register_optimize_command(app: typer.Typer) -> None:
                 )
                 raise typer.Exit(1)
             if not health["model_available"]:
-                message = f"Model '{opt_model}' not found on Ollama"
+                message = f"Model '{opt_model}' not found on chat API"
                 console.print(f"[red]{message}[/red]")
-                console.print(f"[yellow]Pull it with: ollama pull {opt_model}[/yellow]")
+                if opt_api_format == "ollama":
+                    console.print(f"[yellow]Pull it with: ollama pull {opt_model}[/yellow]")
                 if health.get("available_models"):
                     console.print(f"[dim]Available: {', '.join(health['available_models'][:5])}[/dim]")
                 log_command_failure(
@@ -117,7 +131,7 @@ def register_optimize_command(app: typer.Typer) -> None:
                     content = f.read()
                 result = optimizer.optimize_content(query, content)
             else:
-                from ksearch.cache import CacheManager
+                from ksearch.cache_layer import CacheManager
 
                 searxng = SearXNGClient(config["searxng_url"], config["timeout"])
                 converter = ContentConverter(config["timeout"])
@@ -135,13 +149,35 @@ def register_optimize_command(app: typer.Typer) -> None:
                 result = optimizer.optimize(query, search_fn)
 
             if verbose:
-                console.print(f"\n[green]Optimization complete[/green]")
+                console.print("\n[green]Optimization complete[/green]")
                 console.print(f"[dim]Iterations: {result.iterations_used}, Time: {result.elapsed_seconds:.1f}s[/dim]")
                 console.print(f"[dim]Final confidence: {result.quality.confidence:.2f}, Action: {result.quality.action}[/dim]")
                 if result.quality.gaps:
                     console.print(f"[dim]Remaining gaps: {', '.join(result.quality.gaps)}[/dim]")
 
-            console.print(result.final_content)
+            resolver = StorageResolver(config={**config, "store_root": root} if root else config)
+            if output_format == "markdown" or obsidian_compatible or save_report:
+                rendered = format_structured_report(
+                    result,
+                    resolver=resolver,
+                    obsidian_compatible=obsidian_compatible,
+                )
+            elif output_format == "text":
+                rendered = result.final_content
+            else:
+                console.print(f"[red]Unsupported format: {output_format}[/red]")
+                raise typer.Exit(2)
+
+            if save_report:
+                saved = save_structured_report(
+                    result,
+                    resolver,
+                    obsidian_compatible=obsidian_compatible,
+                )
+                if verbose:
+                    console.print(f"[green]Saved report:[/green] {saved.path}")
+
+            console.print(rendered)
             log_command_success(
                 "ksearch.cli.optimize",
                 summary={
@@ -151,6 +187,7 @@ def register_optimize_command(app: typer.Typer) -> None:
                     "elapsed_seconds": result.elapsed_seconds,
                     "confidence": result.quality.confidence,
                     "action": result.quality.action,
+                    "save_report": save_report,
                 },
             )
         except typer.Exit:

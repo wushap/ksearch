@@ -4,6 +4,11 @@
 
 The `content_optimization` module adds AI-driven iterative content refinement to ksearch. It uses a local LLM (via Ollama) to evaluate search result quality, identify information gaps, and iteratively improve results until a confidence threshold is met.
 
+Today it is used in two places:
+
+- standalone `ksearch optimize`, which can search again with refinement queries
+- iterative search post-processing, which reuses the already collected results and synthesizes a cleaner final answer
+
 This module is inspired by the iterative refinement pattern from `local-deepresearch`, adapted to work with ksearch's search/cache/kbase pipeline.
 
 ## Architecture
@@ -45,6 +50,8 @@ The core loop in `ContentOptimizer.optimize()`:
 4. Synthesize final content via LLM
 5. Return OptimizationResult
 ```
+
+When `search_fn` returns no additional results, the loop still evaluates and synthesizes content, but the evidence set does not expand. That is the current behavior of iterative-search post-processing.
 
 The evaluator sends content to the LLM with a structured prompt requesting JSON output:
 ```json
@@ -131,6 +138,8 @@ The primary usage mode. Runs the full search + optimization pipeline.
 
 ```bash
 ksearch optimize "python asyncio" --verbose
+ksearch optimize "agent memory" --format markdown
+ksearch optimize "agent memory" --save-report --obsidian-compatible
 ```
 
 ### Iterative Flow Post-Processing
@@ -145,13 +154,15 @@ if self.optimization_enabled:
     # ... build optimizer and run
 ```
 
+Current implementation detail: `IterativeSearchEngine._optimize_results()` calls `optimizer.optimize(query, lambda q: [], initial_results=results)`. That means post-processing evaluates and rewrites the combined results, but it does not perform extra web fetches today.
+
 ## Configuration
 
 All settings in `~/.ksearch/config.json`:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `optimization_enabled` | `false` | Enable optimization in iterative search engine |
+| `optimization_enabled` | `true` | Enable optimization in iterative search engine; default `search` runs auto-disable it when the Ollama model is unavailable |
 | `optimization_model` | `gemma4:e2b` | Ollama model for generation |
 | `optimization_max_iterations` | `3` | Max refinement iterations |
 | `optimization_confidence_threshold` | `0.8` | Quality score to stop refinement |
@@ -162,6 +173,15 @@ All settings in `~/.ksearch/config.json`:
 
 1. Ollama running at configured URL (default: `http://localhost:11434`)
 2. Required model pulled: `ollama pull gemma4:e2b`
+
+Unlike `ksearch search`, the standalone `ksearch optimize` command fails fast when Ollama or the configured model is unavailable.
+
+Structured report mode:
+
+- `--format markdown` renders a schema-valid wiki report with report frontmatter and sections.
+- `--obsidian-compatible` renders entity graph entries as `[[wiki-links]]`.
+- `--save-report` writes the rendered report to `wiki/reports/` under the configured store root and appends `wiki/log.md`.
+- `--root` can point report output at a specific wiki store.
 
 ## Data Types
 

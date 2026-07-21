@@ -12,9 +12,10 @@ from ksearch.iterative import (
     SufficiencyEvaluator,
     IterativeSearchEngine,
 )
-from ksearch.cache import CacheManager
-from ksearch.kbase import KnowledgeBaseSearchResult
+from ksearch.cache_layer import CacheManager
+from ksearch.knowledge.base import KnowledgeBaseSearchResult
 from ksearch.models import ResultEntry
+from tests.test_wiki_lint import VALID_BODY, bootstrap_store, write_page
 
 
 def test_iterative_cache_manager_uses_layered_service_compatibility_export():
@@ -477,6 +478,7 @@ class TestIterativeSearchEngine:
             "fact_threshold": 0.7,
             "exploration_threshold": 0.4,
             "scoring_weights": {"vector": 0.4, "count": 0.3, "coverage": 0.3},
+            "wiki_first_enabled": False,
         }
 
     @pytest.fixture
@@ -526,6 +528,42 @@ class TestIterativeSearchEngine:
         assert len(results) == 10
         assert all(r.source == "kbase" for r in results)
         engine.searxng.search.assert_not_called()
+
+    def test_search_returns_wiki_results_before_kbase_or_web(self, mock_kbase, mock_searxng, mock_converter, mock_cache, tmp_path):
+        """Wiki-first local hits should call SearXNG exactly zero times."""
+        root = tmp_path / "store"
+        bootstrap_store(root)
+        body = VALID_BODY.replace("Summary.", "Agent memory stores durable local context for retrieval." * 8)
+        write_page(
+            root,
+            "wiki/concepts/agent-memory.md",
+            page_id="concept-agent-memory",
+            title="Agent Memory",
+            aliases=["Longterm Memory"],
+            body=body,
+        )
+        engine = IterativeSearchEngine(
+            kbase=mock_kbase,
+            searxng_client=mock_searxng,
+            converter=mock_converter,
+            cache=mock_cache,
+            config={
+                "store_root": str(root),
+                "max_iterations": 1,
+                "kbase_top_k": 5,
+                "exploration_threshold": 0.72,
+                "fact_threshold": 0.7,
+                "wiki_first_enabled": True,
+            },
+        )
+
+        results = engine.search("agent memory")
+
+        assert results
+        assert results[0].source == "wiki"
+        assert "Agent Memory" in results[0].title
+        mock_kbase.search.assert_not_called()
+        mock_searxng.search.assert_not_called()
 
     def test_search_logs_sufficiency_decision(self, engine):
         kbase_results = [self.make_kbase_result(0.9, idx=i) for i in range(10)]
@@ -713,6 +751,60 @@ class TestIterativeSearchEngine:
         mock_cache.save.assert_called_once()
         assert any(entry.file_path == "/tmp/iterative.md" for entry in results)
         assert any(entry.cached is False for entry in results)
+
+    def test_web_expansion_creates_raw_source_and_compiled_wiki_page(self, mock_kbase, mock_searxng, mock_converter, mock_cache, tmp_path):
+        """Insufficient local context should register and compile web content into the wiki layer."""
+        root = tmp_path / "store"
+        bootstrap_store(root)
+        mock_kbase.search = Mock(return_value=[])
+
+        web_result = Mock()
+        web_result.url = "https://example.com/wiki-runtime"
+        web_result.title = "Wiki Runtime"
+        web_result.engine = "searxng"
+        web_result.published_date = "2026-05-26"
+        mock_searxng.search = Mock(return_value=[web_result])
+        mock_converter.convert_url = Mock(return_value="# Wiki Runtime\n\nWiki runtime expansion creates raw sources.")
+        mock_cache.exists = Mock(return_value=False)
+        mock_cache.save = Mock(return_value="/tmp/wiki-runtime.md")
+
+        engine = IterativeSearchEngine(
+            kbase=mock_kbase,
+            searxng_client=mock_searxng,
+            converter=mock_converter,
+            cache=mock_cache,
+            config={
+                "store_root": str(root),
+                "max_iterations": 1,
+                "max_results": 1,
+                "kbase_top_k": 5,
+                "compile_web_results": True,
+                "allow_web_expansion": True,
+            },
+        )
+
+        engine.search("wiki runtime expansion")
+
+        assert mock_searxng.search.call_count == 1
+        assert list((root / "raw" / "snapshots").glob("*.md"))
+        assert list((root / "wiki" / "sources").glob("*.md"))
+        assert "compile" in (root / "wiki" / "log.md").read_text(encoding="utf-8")
+
+    def test_web_expansion_can_be_disabled(self, mock_kbase, mock_searxng, mock_converter, mock_cache, tmp_path):
+        root = tmp_path / "store"
+        bootstrap_store(root)
+        mock_kbase.search = Mock(return_value=[self.make_kbase_result(0.1)])
+        engine = IterativeSearchEngine(
+            kbase=mock_kbase,
+            searxng_client=mock_searxng,
+            converter=mock_converter,
+            cache=mock_cache,
+            config={"store_root": str(root), "allow_web_expansion": False, "max_iterations": 3},
+        )
+
+        engine.search("no web expansion")
+
+        mock_searxng.search.assert_not_called()
 
     def test_iterative_search_skips_repeated_urls_within_same_run(self, mock_kbase, mock_converter, mock_cache):
         """Test iterative search does not reconvert the same URL across iterations."""

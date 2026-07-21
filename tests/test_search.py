@@ -6,8 +6,8 @@ import os
 from unittest.mock import Mock, patch
 
 from ksearch.debug_logging import finish_debug_session, start_debug_session
-from ksearch.search import SearchEngine
-from ksearch.cache import CacheManager
+from ksearch.searching import SearchEngine
+from ksearch.cache_layer import CacheManager
 from ksearch.searxng import SearXNGClient
 from ksearch.converter import ContentConverter
 from ksearch.models import SearchResult, ResultEntry

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "sandbox_local_hit_agent_memory",
+    "type": "local_only",
+    "query": "What is agent memory?",
+    "expected_pages": ["concept-agent-memory"],
+    "forbidden_tools": ["searxng"],
+    "expected_min_recall_at_5": 1.0
+  }
+]

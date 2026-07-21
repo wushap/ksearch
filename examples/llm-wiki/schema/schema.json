@@ -1,0 +1,49 @@
+{
+  "required_frontmatter": [
+    "id",
+    "type",
+    "title",
+    "last_compiled",
+    "sources",
+    "confidence_score"
+  ],
+  "allowed_page_types": [
+    "source",
+    "concept",
+    "entity",
+    "synthesis",
+    "comparison",
+    "report"
+  ],
+  "required_sections": {
+    "concept": [
+      "Summary",
+      "Key Claims",
+      "Evidence",
+      "Related Concepts",
+      "Contradictions",
+      "Open Questions",
+      "Source Notes"
+    ],
+    "entity": [
+      "Summary",
+      "Timeline",
+      "Relationships",
+      "Evidence",
+      "Contradictions",
+      "Open Questions",
+      "Source Notes"
+    ],
+    "report": [
+      "Executive Summary",
+      "Entity Graph Used",
+      "Findings",
+      "Contradictions",
+      "Open Questions",
+      "Sources"
+    ]
+  },
+  "wikilink_style": "double_bracket",
+  "claim_source_style": "[source: sha256:<hash>]",
+  "contradiction_policy": "flag_do_not_overwrite"
+}

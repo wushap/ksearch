@@ -1,6 +1,6 @@
 [project]
 name = "ksearch"
-version = "0.2.0"
+version = "0.3.0a1"
 description = "Personal knowledge base with web search - CLI tool"
 requires-python = ">=3.10"
 dependencies = [
@@ -10,16 +10,19 @@ dependencies = [
     "markitdown>=0.0.1a2",
     "trafilatura>=1.12.2",
     "rank_bm25>=0.2.2",
-    # Optional dependencies for knowledge base
-    "chromadb>=0.4.0",
-    "sentence-transformers>=2.2.0",
+    "pyyaml>=6.0.0",
+    "pydantic>=2.0.0",
 ]
 
 [project.optional-dependencies]
+chroma = ["chromadb>=0.4.0"]
+sentence-transformers = ["sentence-transformers>=2.2.0"]
 qdrant = ["qdrant-client>=1.7.0"]
 ollama = ["ollama>=0.1.0"]
 crawl4ai = ["crawl4ai>=0.3.0"]
 all = [
+    "ksearch[chroma]",
+    "ksearch[sentence-transformers]",
     "ksearch[qdrant]",
     "ksearch[ollama]",
     "ksearch[crawl4ai]",

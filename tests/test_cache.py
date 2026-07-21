@@ -7,7 +7,7 @@ import sqlite3
 import hashlib
 
 from ksearch.debug_logging import finish_debug_session, start_debug_session
-from ksearch.cache import CacheManager
+from ksearch.cache_layer import CacheManager
 from ksearch.models import CacheEntry
 
 

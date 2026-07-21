@@ -3,15 +3,19 @@
 import logging
 import time
 
-from ksearch.cache import CacheManager
+from ksearch.cache_layer import CacheManager
 from ksearch.converter import ContentConverter
 from ksearch.debug_logging import log_event
 from ksearch.iterative_flow.convergence import ConvergenceEvaluator, IterationBoundary
 from ksearch.iterative_flow.query import QueryClassifier
 from ksearch.iterative_flow.sufficiency import SufficiencyEvaluator
-from ksearch.kbase import KnowledgeBase, KnowledgeBaseSearchResult
+from ksearch.knowledge.base import KnowledgeBase, KnowledgeBaseSearchResult
 from ksearch.models import ResultEntry
 from ksearch.searxng import SearXNGClient
+from ksearch.storage.layout import StorageResolver
+from ksearch.wiki.compiler import WikiCompiler
+from ksearch.wiki.source_registry import SourceRegistry, sha256_text
+from ksearch.wiki.search import WikiSearchEngine, WikiSearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,11 @@ class IterativeSearchEngine:
             max_time_seconds=config.get("max_time_seconds", 180),
         )
         self.optimization_enabled = config.get("optimization_enabled", False)
+        self.wiki_enabled = config.get("wiki_first_enabled", True)
+        self.allow_web_expansion = config.get("allow_web_expansion", True)
+        self.compile_web_results = config.get("compile_web_results", True)
+        self.resolver = StorageResolver(config=config)
+        self.wiki_search = WikiSearchEngine(self.resolver, config=config)
 
     def search(self, query: str) -> list[ResultEntry]:
         start_time = time.time()
@@ -65,6 +74,25 @@ class IterativeSearchEngine:
 
         query_type = self.query_classifier.classify(query)
         threshold = self.sufficiency.get_threshold(query_type)
+
+        wiki_results = self._search_wiki(query)
+        wiki_score = self._score_wiki_results(wiki_results)
+        if wiki_results:
+            log_event(
+                "ksearch.iterative_flow.engine",
+                "wiki_sufficiency_evaluated",
+                {"score": wiki_score, "threshold": threshold, "iteration": 0, "result_count": len(wiki_results)},
+            )
+        if wiki_results and self.sufficiency.is_sufficient(wiki_score, threshold):
+            initial_results = self._convert_wiki_results(wiki_results)
+            log_event(
+                "ksearch.iterative_flow.engine",
+                "sufficient_wiki_results",
+                {"count": len(initial_results)},
+            )
+            if self.optimization_enabled:
+                return self._optimize_results(query, initial_results)
+            return initial_results
 
         kbase_results = self.kbase.search(query, top_k=kbase_top_k)
         score = self.sufficiency.score(kbase_results)
@@ -90,6 +118,13 @@ class IterativeSearchEngine:
         seen_web_urls = set()
 
         while not self.boundary.check_limits(iteration, time.time() - start_time):
+            if not self.allow_web_expansion:
+                log_event(
+                    "ksearch.iterative_flow.engine",
+                    "iteration_stop",
+                    {"iteration": iteration, "reason": "web_expansion_disabled"},
+                )
+                break
             log_event(
                 "ksearch.iterative_flow.engine",
                 "iteration_begin",
@@ -133,6 +168,11 @@ class IterativeSearchEngine:
                         "published_date": getattr(url_result, "published_date", ""),
                     },
                 )
+                self._ingest_web_result_to_wiki(
+                    url=url_result.url,
+                    title=getattr(url_result, "title", ""),
+                    content=content,
+                )
                 ingested_any = True
 
                 all_web_entries.append(ResultEntry(
@@ -170,6 +210,31 @@ class IterativeSearchEngine:
                 )
                 break
 
+            refreshed_wiki = self._search_wiki(query)
+            refreshed_wiki_score = self._score_wiki_results(refreshed_wiki)
+            if refreshed_wiki:
+                log_event(
+                    "ksearch.iterative_flow.engine",
+                    "wiki_sufficiency_evaluated",
+                    {
+                        "score": refreshed_wiki_score,
+                        "threshold": threshold,
+                        "iteration": iteration,
+                        "result_count": len(refreshed_wiki),
+                    },
+                )
+            if refreshed_wiki and self.sufficiency.is_sufficient(refreshed_wiki_score, threshold):
+                wiki_entries = self._convert_wiki_results(refreshed_wiki)
+                combined = self._dedupe_entries(wiki_entries + self._combine_results(kbase_results, all_web_entries))
+                log_event(
+                    "ksearch.iterative_flow.engine",
+                    "iteration_stop",
+                    {"iteration": iteration, "reason": "sufficient_wiki_after_compile"},
+                )
+                if self.optimization_enabled:
+                    return self._optimize_results(query, combined)
+                return combined
+
             convergence = self.convergence.check_convergence(prev_results, current_results)
             if convergence.is_converged:
                 kbase_results = current_results
@@ -192,6 +257,97 @@ class IterativeSearchEngine:
         if self.optimization_enabled:
             return self._optimize_results(query, combined)
         return combined
+
+    def _search_wiki(self, query: str) -> list[WikiSearchResult]:
+        if not self.wiki_enabled:
+            return []
+        try:
+            return self.wiki_search.search(
+                query,
+                mode="hybrid",
+                top_k=self.config.get("wiki_top_k", self.config.get("kbase_top_k", 5)),
+                max_hops=self.config.get("max_graph_hops", 2),
+            )
+        except Exception as exc:
+            logger.debug("Wiki-first search skipped: %s", exc)
+            log_event(
+                "ksearch.iterative_flow.engine",
+                "wiki_search_failed",
+                {"message": str(exc)},
+                level="WARNING",
+            )
+            return []
+
+    def _score_wiki_results(self, wiki_results: list[WikiSearchResult]) -> float:
+        if not wiki_results:
+            return 0.0
+        top_scores = [max(0.0, min(1.0, result.score)) for result in wiki_results[:5]]
+        avg_score = sum(top_scores) / len(top_scores)
+        count_score = min(len(wiki_results) / 3, 1.0)
+        return min(1.0, avg_score * 0.7 + count_score * 0.3)
+
+    def _convert_wiki_results(self, wiki_results: list[WikiSearchResult]) -> list[ResultEntry]:
+        entries = []
+        for result in wiki_results:
+            path = self.resolver.store_root() / result.path
+            content = path.read_text(encoding="utf-8") if path.exists() else result.explanation
+            entries.append(
+                ResultEntry(
+                    url=f"wiki://{result.page_id}",
+                    title=result.title,
+                    content=content,
+                    file_path=str(path),
+                    cached=True,
+                    source="wiki",
+                    cached_date="",
+                )
+            )
+        return entries
+
+    def _ingest_web_result_to_wiki(self, *, url: str, title: str, content: str) -> None:
+        if not self.compile_web_results or not content:
+            return
+        try:
+            content_hash = sha256_text(content)
+            raw_path = f"raw/snapshots/{self._raw_snapshot_slug(title or url)}-{content_hash.removeprefix('sha256:')[:16]}.md"
+            registry = SourceRegistry(self.resolver)
+            record = registry.register_source(
+                title=title or url or "Web Result",
+                content=content,
+                source_type="web",
+                origin_url=url or None,
+                raw_path=raw_path,
+                metadata={"runtime_query_expansion": True},
+            )
+            compile_result = WikiCompiler(self.resolver, registry=registry).compile_source(record.source_id)
+            log_event(
+                "ksearch.iterative_flow.engine",
+                "web_result_registered_as_raw_source",
+                {
+                    "source_id": record.source_id,
+                    "compiled": True,
+                    "pages_created": compile_result.pages_created,
+                    "pages_updated": compile_result.pages_updated,
+                },
+            )
+        except Exception as exc:
+            logger.debug("Wiki raw ingest skipped: %s", exc)
+            log_event(
+                "ksearch.iterative_flow.engine",
+                "wiki_raw_ingest_failed",
+                {"url": url, "message": str(exc)},
+                level="WARNING",
+            )
+
+    @staticmethod
+    def _raw_snapshot_slug(value: str) -> str:
+        import re
+        from urllib.parse import urlparse
+
+        parsed = urlparse(value)
+        text = parsed.netloc + " " + parsed.path if parsed.netloc else value
+        slug = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower()).strip("-")
+        return re.sub(r"-{2,}", "-", slug) or "snapshot"
 
     def _convert_kbase_results(self, kbase_results: list[KnowledgeBaseSearchResult]) -> list[ResultEntry]:
         entries = []
@@ -220,6 +376,16 @@ class IterativeSearchEngine:
         seen_paths = {entry.file_path for entry in kbase_entries}
         return kbase_entries + [entry for entry in web_entries if entry.file_path not in seen_paths]
 
+    def _dedupe_entries(self, entries: list[ResultEntry]) -> list[ResultEntry]:
+        deduped = []
+        seen_paths = set()
+        for entry in entries:
+            if entry.file_path in seen_paths:
+                continue
+            seen_paths.add(entry.file_path)
+            deduped.append(entry)
+        return deduped
+
     def _optimize_results(self, query: str, results: list[ResultEntry]) -> list[ResultEntry]:
         """Run content optimization on search results if enabled."""
         from ksearch.content_optimization import ContentOptimizer, OllamaChatClient, QualityEvaluator
@@ -233,8 +399,9 @@ class IterativeSearchEngine:
         try:
             client = OllamaChatClient(
                 model=self.config.get("optimization_model", "gemma4:e2b"),
-                ollama_url=self.config.get("ollama_url", "http://localhost:11434"),
+                ollama_url=self.config.get("optimization_url") or self.config.get("ollama_url", "http://localhost:11434"),
                 temperature=self.config.get("optimization_temperature", 0.3),
+                api_format=self.config.get("optimization_api_format", "ollama"),
             )
             evaluator = QualityEvaluator(
                 client=client,

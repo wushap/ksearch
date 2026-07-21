@@ -5,7 +5,8 @@ import tempfile
 import pytest
 from unittest.mock import patch
 
-from ksearch.kbase import KnowledgeBase, KnowledgeBaseEntry, KnowledgeBaseSearchResult
+from ksearch.knowledge.base import KnowledgeBase, KnowledgeBaseEntry, KnowledgeBaseSearchResult
+from ksearch.knowledge.collections import CACHE_PAGES_COLLECTION
 
 
 def make_test_kbase(**kwargs):
@@ -58,6 +59,7 @@ class TestKnowledgeBaseChroma:
     def test_init_chroma(self, temp_kbase):
         """Test Chroma initialization."""
         assert temp_kbase.mode == "chroma"
+        assert temp_kbase.collection_name == CACHE_PAGES_COLLECTION
         assert temp_kbase.count() == 0
 
     def test_ingest_file(self, temp_kbase):
@@ -70,6 +72,31 @@ class TestKnowledgeBaseChroma:
         chunks = temp_kbase.ingest_file(filepath)
         assert chunks > 0
         assert temp_kbase.count() == chunks
+        metadata = temp_kbase._vector_store.all_metadatas()[0]
+        assert metadata["layer"] == "cache"
+        assert metadata["source_id"]
+        assert metadata["content_hash"].startswith("sha256:")
+        assert metadata["last_indexed"].endswith("Z")
+
+        os.unlink(filepath)
+
+    def test_ingest_file_with_content_cleaner(self, temp_kbase):
+        """Test cleaning hook runs before chunking."""
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# Raw\n\nMenu\n\nImportant cleaned fact.")
+            f.flush()
+            filepath = f.name
+
+        chunks = temp_kbase.ingest_file(
+            filepath,
+            content_cleaner=lambda content: "# Cleaned\n\nImportant cleaned fact.",
+        )
+        results = temp_kbase.search("Important cleaned fact", top_k=1)
+
+        assert chunks > 0
+        assert results
+        assert "Cleaned" in results[0].content
+        assert "Menu" not in results[0].content
 
         os.unlink(filepath)
 
@@ -170,6 +197,23 @@ class TestKnowledgeBaseChroma:
 
         os.unlink(filepath1)
         os.unlink(filepath2)
+
+    def test_reindex_rebuilds_derived_bm25_index(self, temp_kbase):
+        """Test rebuilding derived lexical index."""
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# Reindex Test\n\nRebuild derived lexical index.")
+            f.flush()
+            filepath = f.name
+
+        temp_kbase.ingest_file(filepath)
+        temp_kbase._vector_store.bm25.clear()
+
+        result = temp_kbase.reindex()
+
+        assert result["entries"] > 0
+        assert result["bm25_size"] > 0
+
+        os.unlink(filepath)
 
 
 class TestKnowledgeBaseChunking:
@@ -477,9 +521,9 @@ def test_kbase_logs_initialization_mode(monkeypatch):
         def count(self):
             return 0
 
-    monkeypatch.setattr("ksearch.kbase.build_knowledge_service", lambda **kwargs: (FakeService(), FakeStore()))
+    monkeypatch.setattr("ksearch.knowledge.base.build_knowledge_service", lambda **kwargs: (FakeService(), FakeStore()))
 
-    with tempfile.TemporaryDirectory() as tmpdir, patch("ksearch.kbase.log_event") as log_event:
+    with tempfile.TemporaryDirectory() as tmpdir, patch("ksearch.knowledge.base.log_event") as log_event:
         make_test_kbase(persist_dir=tmpdir)
 
     assert any(call.args[1] == "kbase_initialized" for call in log_event.call_args_list)

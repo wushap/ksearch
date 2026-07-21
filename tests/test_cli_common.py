@@ -68,6 +68,32 @@ def test_resolve_search_runtime_config_auto_disables_unavailable_default_feature
     assert degradations
 
 
+def test_resolve_search_runtime_config_only_cache_skips_optional_probes(monkeypatch):
+    def fail_probe(_config):
+        raise AssertionError("optional kbase probes should not run for only-cache search")
+
+    monkeypatch.setattr("ksearch.cli_common._probe_kbase_backend", fail_probe)
+    monkeypatch.setattr("ksearch.cli_common._probe_kbase_embedding", fail_probe)
+    monkeypatch.setattr("ksearch.cli_common._probe_ollama_chat_model", lambda *args, **kwargs: fail_probe(args[0]))
+
+    effective, degradations = resolve_search_runtime_config(
+        {
+            "only_cache": True,
+            "kbase_mode": "chroma",
+            "iterative_enabled": True,
+            "rerank_enabled": True,
+            "optimization_enabled": True,
+        },
+        explicit_flags=set(),
+    )
+
+    assert effective["kbase_mode"] == "none"
+    assert effective["iterative_enabled"] is False
+    assert effective["rerank_enabled"] is False
+    assert effective["optimization_enabled"] is False
+    assert degradations == []
+
+
 def test_resolve_search_runtime_config_rejects_explicit_iterative_when_kbase_unavailable(monkeypatch):
     monkeypatch.setattr("ksearch.cli_common._probe_kbase_backend", lambda config: (True, None))
     monkeypatch.setattr("ksearch.cli_common._probe_kbase_embedding", lambda config: (False, "ollama unavailable"))

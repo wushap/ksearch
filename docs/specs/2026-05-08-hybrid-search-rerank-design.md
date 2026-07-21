@@ -1,4 +1,6 @@
-# Hybrid Search + Re-ranking Design
+# Hybrid Search + Re-ranking Design (Archived Spec)
+
+> Status note on 2026-05-15: this file is a historical design note, not the source of truth for the current implementation. Hybrid retrieval has shipped, but the current reranker is Ollama-based (`src/ksearch/knowledge/reranker.py`) with default model `gemma4:e2b`, not the `sentence-transformers` cross-encoder described below. For current behavior, use `README.md` and `docs/project-architecture.md`.
 
 ## Goal
 

@@ -6,6 +6,7 @@ from typing import Optional
 
 from ksearch.debug_logging import log_event
 from ksearch.knowledge.bm25_index import BM25Index
+from ksearch.knowledge.collections import layer_for_collection, payload_matches_layer, validate_vector_payload
 
 
 class KnowledgeVectorStore:
@@ -23,6 +24,7 @@ class KnowledgeVectorStore:
         self.mode = mode
         self.persist_dir = persist_dir
         self.collection_name = collection_name
+        self.layer = layer_for_collection(collection_name)
         self.embedding_dimension = embedding_dimension
         self.qdrant_url = qdrant_url
         self.client = None
@@ -41,7 +43,7 @@ class KnowledgeVectorStore:
 
     def _build_bm25_index(self) -> None:
         """Build BM25 index from all stored documents."""
-        metadatas = self.all_metadatas()
+        metadatas = [meta for meta in self.all_metadatas() if payload_matches_layer(meta, self.layer)]
         if not metadatas:
             self.bm25.clear()
             return
@@ -95,6 +97,9 @@ class KnowledgeVectorStore:
         embeddings: list[list[float]],
         metadatas: list[dict],
     ) -> None:
+        if self.layer:
+            for metadata in metadatas:
+                validate_vector_payload(metadata, expected_layer=self.layer)
         if self.mode == "chroma":
             self.collection.add(
                 ids=ids,
@@ -130,6 +135,8 @@ class KnowledgeVectorStore:
             where = None
             if filter_source:
                 where = {"source": filter_source}
+            if self.layer:
+                where = {"layer": self.layer} if where is None else {"$and": [where, {"layer": self.layer}]}
             return self.collection.query(
                 query_embeddings=[embedding],
                 n_results=top_k,
@@ -139,15 +146,13 @@ class KnowledgeVectorStore:
         from qdrant_client.models import FieldCondition, Filter, MatchValue
 
         filter_obj = None
+        must = []
         if filter_source:
-            filter_obj = Filter(
-                must=[
-                    FieldCondition(
-                        key="source",
-                        value=MatchValue(value=filter_source),
-                    )
-                ]
-            )
+            must.append(FieldCondition(key="source", value=MatchValue(value=filter_source)))
+        if self.layer:
+            must.append(FieldCondition(key="layer", value=MatchValue(value=self.layer)))
+        if must:
+            filter_obj = Filter(must=must)
 
         return self.client.search(
             collection_name=self.collection_name,
@@ -232,6 +237,8 @@ class KnowledgeVectorStore:
                 offset=offset,
             )
             for point in batch:
+                if point.payload and not payload_matches_layer(point.payload, self.layer):
+                    continue
                 if "source" in point.payload:
                     sources.add(point.payload["source"])
             if offset is None:
@@ -254,7 +261,9 @@ class KnowledgeVectorStore:
                 with_vectors=False,
             )
             for point in batch:
-                metadatas.append(point.payload or {})
+                payload = point.payload or {}
+                if payload_matches_layer(payload, self.layer):
+                    metadatas.append(payload)
             if offset is None:
                 break
         return metadatas
@@ -353,6 +362,8 @@ class KnowledgeVectorStore:
             results = []
             for i, doc_id in enumerate(raw_results["ids"][0]):
                 meta = raw_results["metadatas"][0][i] if raw_results.get("metadatas") else {}
+                if not payload_matches_layer(meta, self.layer):
+                    continue
                 distance = raw_results["distances"][0][i] if raw_results.get("distances") else 0.0
                 results.append({
                     "id": doc_id,
@@ -369,6 +380,8 @@ class KnowledgeVectorStore:
         results = []
         for hit in (raw_results or []):
             payload = hit.payload or {}
+            if not payload_matches_layer(payload, self.layer):
+                continue
             doc_id = payload.get("id", str(hit.id))
             results.append({
                 "id": doc_id,

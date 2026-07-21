@@ -1,5 +1,6 @@
 {
   "searxng_url": "http://localhost:48888",
+  "store_root": "~/.ksearch/store",
   "store_dir": "~/.ksearch/store",
   "index_db": "~/.ksearch/index.db",
   "max_results": 10,
@@ -35,10 +36,31 @@
   "bm25_top_k": 20,
   "vector_top_k": 20,
   "rrf_k": 60,
+  "max_graph_hops": 2,
+  "allow_web_expansion": true,
+  "compile_web_results": true,
+  "wiki_retrieval_weights": {
+    "bm25": 0.35,
+    "vector": 0.35,
+    "link_graph": 0.2,
+    "freshness": 0.1
+  },
   "optimization_enabled": true,
   "optimization_model": "gemma4:e2b",
+  "optimization_api_format": "ollama",
+  "optimization_url": null,
   "optimization_max_iterations": 3,
   "optimization_confidence_threshold": 0.8,
   "optimization_max_time_seconds": 120,
-  "optimization_temperature": 0.3
+  "optimization_temperature": 0.3,
+  "eval_thresholds": {
+    "recall_at_5_min": 0.8,
+    "faithfulness_min": 0.85,
+    "faithfulness_max_drop": 0.03,
+    "context_relevance_min": 0.8
+  },
+  "kbase_clean_enabled": false,
+  "kbase_clean_model": null,
+  "kbase_clean_url": null,
+  "kbase_clean_api_format": null
 }

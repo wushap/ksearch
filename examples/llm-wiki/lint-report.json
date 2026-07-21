@@ -1,0 +1,18 @@
+{
+  "errors": [],
+  "summary": {
+    "contradictions": 1,
+    "errors": 0,
+    "pages": 2,
+    "warnings": 1
+  },
+  "warnings": [
+    {
+      "code": "unresolved_contradiction",
+      "line": null,
+      "message": "Unresolved contradiction: wiki/entities/example-api.md",
+      "path": "wiki/entities/example-api.md",
+      "target": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ]
+}

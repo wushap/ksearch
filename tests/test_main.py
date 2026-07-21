@@ -131,6 +131,68 @@ def test_root_debug_flag_captures_nested_command_path(monkeypatch, tmp_path):
     assert context["command"] == "kbase query"
 
 
+def test_kbase_phase10_alias_commands_are_registered():
+    result = runner.invoke(app, ["kbase", "--help"])
+
+    assert result.exit_code == 0
+    assert "add" in result.output
+    assert "search" in result.output
+    assert "reindex" in result.output
+
+
+def test_kbase_add_search_and_reindex_aliases_work(tmp_path):
+    kbase_dir = tmp_path / "kbase"
+    doc_path = tmp_path / "note.md"
+    doc_path.write_text("# Alias Doc\n\nPhase ten command aliases.", encoding="utf-8")
+
+    add_result = runner.invoke(
+        app,
+        [
+            "kbase",
+            "add",
+            str(doc_path),
+            "--kbase-dir",
+            str(kbase_dir),
+            "--source",
+            "test",
+            "--embedding-mode",
+            "simple",
+        ],
+    )
+    search_result = runner.invoke(
+        app,
+        [
+            "kbase",
+            "search",
+            "phase ten",
+            "--kbase-dir",
+            str(kbase_dir),
+            "--embedding-mode",
+            "simple",
+        ],
+    )
+    reindex_result = runner.invoke(
+        app,
+        [
+            "kbase",
+            "reindex",
+            "--kbase-dir",
+            str(kbase_dir),
+            "--embedding-mode",
+            "simple",
+            "--json",
+        ],
+    )
+
+    assert add_result.exit_code == 0
+    assert search_result.exit_code == 0
+    assert "Alias Doc" in search_result.output
+    assert reindex_result.exit_code == 0
+    payload = json.loads(reindex_result.output)
+    assert payload["entries"] > 0
+    assert payload["bm25_size"] > 0
+
+
 def test_root_debug_flag_marks_failed_invocation_in_result_json(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
 

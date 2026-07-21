@@ -7,6 +7,7 @@ from ksearch.cli.system import (
     register_health_command,
     register_stats_command,
 )
+from ksearch.cli.wiki import register_wiki_commands
 
 __all__ = [
     "register_config_command",
@@ -14,4 +15,5 @@ __all__ = [
     "register_kbase_commands",
     "register_search_command",
     "register_stats_command",
+    "register_wiki_commands",
 ]

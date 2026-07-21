@@ -1,22 +1,24 @@
-# kbase
+# ksearch
 
 English | [简体中文](./README.zh-CN.md)
 
-`ksearch` is a research-oriented CLI that combines local cache, semantic knowledge-base retrieval, and live web search in one workflow.
+`ksearch` is a research-oriented CLI that combines local cache, semantic knowledge-base retrieval, hybrid retrieval and reranking, live web search, and a local-first Markdown wiki in one workflow.
 
-Instead of treating search as a stateless query, `kbase` turns each run into reusable local knowledge:
+Instead of treating search as a stateless query, `ksearch` turns each run into reusable local knowledge:
 
 - cache-first web search to avoid repeated fetching and conversion
-- kbase semantic retrieval on top of Chroma or Qdrant
+- hybrid BM25 + vector retrieval across Chroma or Qdrant kbase backends
 - iterative kbase-first search that expands to the web only when local knowledge is insufficient
+- Compounding LLM Wiki mode with Raw / Wiki / Schema layers, provenance, lint, export, and offline evals
 - automatic web-to-Markdown conversion for reuse and later ingestion
 - safer embedding model switching with kbase metadata validation
+- Ollama-based reranking and post-search optimization with graceful degradation
 - unified cache + kbase statistics for observability
 
-## Why kbase
+## Why ksearch
 
 Most CLI search tools stop at "return search results".  
-`kbase` is built for an incremental knowledge loop:
+`ksearch` is built for an incremental knowledge loop:
 
 1. search local cache and semantic kbase first
 2. fetch the web only when needed
@@ -37,9 +39,13 @@ This makes it useful for:
 
 Use plain cached search, semantic kbase retrieval, or iterative kbase-first expansion depending on the task.
 
+### Hybrid Retrieval and Ollama Re-ranking
+
+When kbase is enabled, `ksearch` can combine BM25 and vector retrieval, then rerank candidates with an Ollama chat model before returning the final passages.
+
 ### Better Content Extraction
 
-`kbase` now prefers `trafilatura` for main-body extraction and falls back to `markitdown`, which improves article cleanliness and reduces boilerplate noise.
+`ksearch` now prefers `trafilatura` for main-body extraction and falls back to `markitdown`, which improves article cleanliness and reduces boilerplate noise.
 
 ### Safer Embedding Changes
 
@@ -74,6 +80,10 @@ The repo includes a real Ollama + SearXNG end-to-end script for multilingual sea
 6. repeat until confidence threshold or max iterations reached
 7. synthesize final optimized content
 
+### Compounding LLM Wiki
+
+`ksearch wiki` turns raw evidence into an auditable Markdown knowledge graph. Raw snapshots stay immutable under `raw/`; compiled pages live under `wiki/`; schemas, agent rules, and page templates live under `schema/`. Markdown wiki pages are the source of truth. Vector stores and graph exports are derived layers that can be rebuilt.
+
 ## Installation
 
 Base install:
@@ -86,10 +96,14 @@ Optional extras:
 
 ```bash
 uv pip install -e ".[qdrant]"
+uv pip install -e ".[chroma]"
+uv pip install -e ".[sentence-transformers]"
 uv pip install -e ".[ollama]"
 uv pip install -e ".[crawl4ai]"
 uv pip install -e ".[all]"
 ```
+
+`ksearch search` probes optional capabilities at runtime. If the configured kbase, rerank model, or iterative optimization model is unavailable, the default search path auto-disables that stage and continues. If you explicitly request it with `--kbase`, `--iterative`, or `--rerank`, the command fails fast with the probe error instead.
 
 ## Quick Start
 
@@ -113,6 +127,12 @@ Unified statistics:
 
 ```bash
 ksearch stats
+```
+
+Service check:
+
+```bash
+ksearch health
 ```
 
 ## Common Workflows
@@ -157,6 +177,8 @@ ksearch optimize "python asyncio best practices"
 
 Uses a local LLM (via Ollama) to iteratively evaluate search result quality, identify gaps, and refine results until a confidence threshold is met. Requires Ollama with `gemma4:e2b` pulled.
 
+The same Ollama chat model family is also used by default for kbase reranking and iterative post-processing optimization.
+
 ```bash
 # Optimize with custom parameters
 ksearch optimize "rust async runtime" --model gemma4:e2b --max-iterations 5 --confidence 0.9
@@ -173,6 +195,32 @@ To pull the required model:
 ```bash
 ollama pull gemma4:e2b
 ```
+
+### 6. LLM Wiki Mode
+
+```bash
+ksearch wiki bootstrap
+ksearch wiki ingest-file ./notes/api-change.md
+ksearch wiki lint
+ksearch wiki search "agent memory" --json
+ksearch wiki query "what changed in Example API?"
+ksearch wiki export --format markdown --out ./dist/wiki --zip
+```
+
+Try the fully offline sandbox:
+
+```bash
+uv run ksearch wiki lint --root examples/llm-wiki --format json
+uv run ksearch wiki export --root examples/llm-wiki --format graph-json --out /tmp/ksearch-example-graph.json --json
+uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.json --format json
+```
+
+More detail:
+
+- [LLM Wiki Mode](docs/llm-wiki-mode.md)
+- [CLI Reference](docs/cli.md)
+- [Offline Evals](docs/evals.md)
+- [v0.3 Migration Guide](docs/migration-v0.3.md)
 
 ## Knowledge Base Commands
 
@@ -202,6 +250,7 @@ Notes:
 
 - `--iterative` requires `--kbase chroma` or `--kbase qdrant`
 - iterative mode keeps new web material in local cache for later reuse
+- when `optimization_enabled` is `true`, iterative search also runs Ollama-based post-processing on the combined results; the default `search` path auto-disables this stage if the model is unavailable
 
 ## Embedding Safety
 
@@ -224,6 +273,7 @@ ksearch kbase ingest ~/notes --source logseq
 ```bash
 docker compose up -d
 docker exec ksearch-ollama ollama pull nomic-embed-text
+docker exec ksearch-ollama ollama pull gemma4:e2b
 ```
 
 Default endpoints:
@@ -289,12 +339,33 @@ Default example:
   "bm25_top_k": 20,
   "vector_top_k": 20,
   "rrf_k": 60,
+  "max_graph_hops": 2,
+  "allow_web_expansion": true,
+  "compile_web_results": true,
+  "wiki_retrieval_weights": {
+    "bm25": 0.35,
+    "vector": 0.35,
+    "link_graph": 0.2,
+    "freshness": 0.1
+  },
   "optimization_enabled": true,
   "optimization_model": "gemma4:e2b",
+  "optimization_api_format": "ollama",
+  "optimization_url": null,
   "optimization_max_iterations": 3,
   "optimization_confidence_threshold": 0.8,
   "optimization_max_time_seconds": 120,
-  "optimization_temperature": 0.3
+  "optimization_temperature": 0.3,
+  "eval_thresholds": {
+    "recall_at_5_min": 0.8,
+    "faithfulness_min": 0.85,
+    "faithfulness_max_drop": 0.03,
+    "context_relevance_min": 0.8
+  },
+  "kbase_clean_enabled": false,
+  "kbase_clean_model": null,
+  "kbase_clean_url": null,
+  "kbase_clean_api_format": null
 }
 ```
 
@@ -359,16 +430,38 @@ All keys in `~/.ksearch/config.json` are optional. You can keep a sparse file an
 | `vector_top_k` | `20` | Integer >= 1 | Number of vector-search candidates considered during hybrid retrieval. |
 | `rrf_k` | `60` | Integer >= 1 | Reciprocal Rank Fusion constant used when combining BM25 and vector ranks. |
 
+#### Wiki Runtime
+
+| Key | Default | Allowed / Type | What it does |
+| --- | --- | --- | --- |
+| `store_root` | `~/.ksearch/store` | Path string | Root directory for Raw / Wiki / Schema / Indexes / Evals storage. `KSEARCH_STORE_ROOT` can override it. |
+| `max_graph_hops` | `2` | Integer >= 0 | Maximum `[[wikilink]]` expansion depth for wiki search/query. |
+| `allow_web_expansion` | `true` | Boolean | Allows iterative search to expand from local wiki/kbase context to web results when local evidence is insufficient. |
+| `compile_web_results` | `true` | Boolean | Registers iterative web results as raw snapshots and compiles them into wiki pages. |
+| `wiki_retrieval_weights` | `{"bm25": 0.35, "vector": 0.35, "link_graph": 0.2, "freshness": 0.1}` | Object | Weighting used by offline wiki retrieval. |
+
 #### Content Optimization
 
 | Key | Default | Allowed / Type | What it does |
 | --- | --- | --- | --- |
 | `optimization_enabled` | `true` | Boolean | Enables post-processing optimization for iterative search results. Default `search` runs auto-disable it when the Ollama optimization model is unavailable. |
 | `optimization_model` | `gemma4:e2b` | Model name string | Ollama model name used by the optimization/evaluation loop. |
+| `optimization_api_format` | `ollama` | `ollama` or compatible adapter name | API format for the optimization model client. |
+| `optimization_url` | `null` | URL string or null | Optional override for the optimization model endpoint. |
 | `optimization_max_iterations` | `3` | Integer >= 1 | Max number of refinement rounds for content optimization. |
 | `optimization_confidence_threshold` | `0.8` | Float from `0.0` to `1.0` | Stops refinement once the evaluator reaches this confidence threshold. |
 | `optimization_max_time_seconds` | `120` | Integer seconds | Time budget for a single optimization request. |
 | `optimization_temperature` | `0.3` | Float >= `0.0` | Sampling temperature used for optimization model responses. |
+
+#### Evals and Ingestion Cleaning
+
+| Key | Default | Allowed / Type | What it does |
+| --- | --- | --- | --- |
+| `eval_thresholds` | see `config.example.json` | Object | Offline eval thresholds for recall and advisory judge drift. |
+| `kbase_clean_enabled` | `false` | Boolean | Enables optional LLM cleaning during kbase ingest. |
+| `kbase_clean_model` | `null` | Model name or null | Model used for optional kbase cleaning. |
+| `kbase_clean_url` | `null` | URL string or null | Endpoint override for optional kbase cleaning. |
+| `kbase_clean_api_format` | `null` | Adapter name or null | API format for optional kbase cleaning. |
 
 #### Legacy Aliases
 
@@ -402,7 +495,24 @@ CLI args > config file > defaults
 - `--embedding-model`: choose kbase embedding model
 - `--embedding-dimension`: choose kbase embedding dimension
 - `--iterative`: enable iterative kbase-first search
+- `--hybrid` / `--no-hybrid`: toggle BM25 + vector retrieval inside the kbase
+- `--rerank` / `--no-rerank`: toggle Ollama-based reranking for kbase results
+- `--ollama-url`: point embeddings, reranking, and optimization to a non-default Ollama host
 - `--verbose`, `-v`: print detailed execution info
+- root `--debug`: write per-run debug artifacts under `~/.ksearch/debug/cli-<time>/`
+
+### `ksearch wiki` Commands
+
+- `bootstrap`: create Raw / Wiki / Schema storage scaffold
+- `ingest-file`, `ingest-url`: register immutable raw evidence and optionally compile it
+- `compile`: compile a registered source into wiki pages
+- `search`, `query`: local wiki retrieval without web or model calls
+- `lint`: schema, link, provenance, contradiction, and index checks
+- `trace`: trace a sourced wiki line back to raw evidence
+- `reindex`, `index-status`, `index rebuild`, `index check`: rebuild/check derived wiki indexes
+- `log tail`, `log grep`: inspect `wiki/log.md`
+- `sources list`, `sources export`: inspect/export the raw source registry
+- `export`: write markdown bundle, graph JSON, or Mermaid graph
 
 ### `ksearch optimize` Options
 
@@ -419,6 +529,13 @@ Unit and integration-style tests:
 
 ```bash
 uv run pytest -q
+```
+
+Offline eval guardrails:
+
+```bash
+uv run ksearch test-evals --format json
+uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.json --format json
 ```
 
 Live Ollama + SearXNG E2E:

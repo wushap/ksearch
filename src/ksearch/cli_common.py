@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ksearch.embeddings import build_kbase_embedding_function
-from ksearch.kbase import KnowledgeBase
+from ksearch.knowledge.base import KnowledgeBase
 from ksearch.models import ResultEntry
 
 
@@ -82,15 +82,23 @@ def _probe_kbase_embedding(config: dict) -> tuple[bool, str | None]:
         return False, str(exc)
 
 
-def _probe_ollama_chat_model(model_name: str, ollama_url: str) -> tuple[bool, str | None]:
-    """Return whether the Ollama chat model is available."""
+def _probe_ollama_chat_model(
+    model_name: str,
+    ollama_url: str,
+    api_format: str = "ollama",
+) -> tuple[bool, str | None]:
+    """Return whether the configured chat model is available."""
     from ksearch.content_optimization.ollama_client import OllamaChatClient
 
-    health = OllamaChatClient(model=model_name, ollama_url=ollama_url).health_check()
-    if not health.get("ollama"):
-        return False, health.get("error") or f"Ollama unavailable at {ollama_url}"
+    health = OllamaChatClient(
+        model=model_name,
+        ollama_url=ollama_url,
+        api_format=api_format,
+    ).health_check()
+    if not health.get("server_available"):
+        return False, health.get("error") or f"chat API unavailable at {ollama_url}"
     if not health.get("model_available"):
-        return False, f"model '{model_name}' not available on Ollama"
+        return False, f"model '{model_name}' not available on chat API"
     return True, None
 
 
@@ -102,6 +110,13 @@ def resolve_search_runtime_config(
     explicit_flags = explicit_flags or set()
     effective = copy.deepcopy(config)
     degradations: list[dict[str, str]] = []
+
+    if effective.get("only_cache", False) and "kbase" not in explicit_flags:
+        effective["kbase_mode"] = "none"
+        effective["iterative_enabled"] = False
+        effective["rerank_enabled"] = False
+        effective["optimization_enabled"] = False
+        return effective, degradations
 
     kbase_requested = bool(effective.get("kbase_mode")) and effective.get("kbase_mode") != "none"
     if kbase_requested:
@@ -150,7 +165,8 @@ def resolve_search_runtime_config(
     if optimization_relevant:
         optimization_ok, optimization_reason = _probe_ollama_chat_model(
             effective.get("optimization_model", "gemma4:e2b"),
-            effective.get("ollama_url", "http://localhost:11434"),
+            effective.get("optimization_url") or effective.get("ollama_url", "http://localhost:11434"),
+            effective.get("optimization_api_format", "ollama"),
         )
         if not optimization_ok:
             degradations.append({"feature": "optimization", "reason": optimization_reason or "unavailable"})
