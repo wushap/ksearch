@@ -2,7 +2,7 @@
 
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ksearch.debug_logging import log_event
 from ksearch.cache_layer.repository import CacheRepository, normalize_engine_names
@@ -29,7 +29,7 @@ class CacheManager:
         """Save content to file and index in SQLite."""
         file_hash = hash_url(url)
         file_path = self.store.write(url, content)
-        cached_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cached_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         self.repository.upsert(
             url=url,
             file_hash=file_hash,

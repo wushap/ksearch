@@ -5,6 +5,7 @@ import tempfile
 import os
 import sqlite3
 import hashlib
+from datetime import datetime, timezone
 
 from ksearch.debug_logging import finish_debug_session, start_debug_session
 from ksearch.cache_layer import CacheManager
@@ -292,6 +293,36 @@ def test_cache_manager_exact_match_loads_content_from_store_layer():
 
         assert len(results) == 1
         assert results[0].content == "# Article"
+
+
+def test_cache_manager_save_uses_utc_for_cached_date():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        store_dir = os.path.join(tmpdir, "store")
+
+        manager = CacheManager(db_path, store_dir)
+
+        before = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+        manager.save(
+            url="https://example.com/utc-test",
+            content="UTC test content",
+            keyword="utc test",
+            metadata={"title": "UTC Test", "engine": "google"},
+        )
+
+        after = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute(
+                "SELECT cached_date FROM cache WHERE url = ?",
+                ("https://example.com/utc-test",),
+            ).fetchone()
+
+        cached_date = row[0]
+        assert before <= cached_date <= after, (
+            f"cached_date {cached_date!r} not between {before!r} and {after!r}"
+        )
 
 
 def test_cache_manager_logs_save_and_lookup_events(tmp_path, monkeypatch):
