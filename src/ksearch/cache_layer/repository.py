@@ -35,28 +35,35 @@ class CacheRepository:
     def __init__(self, db_path: str):
         self.db_path = db_path
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        self._conn: sqlite3.Connection | None = None
         self.init_db()
+
+    def _get_conn(self) -> sqlite3.Connection:
+        """Return a reused connection, creating one lazily."""
+        if self._conn is None:
+            self._conn = sqlite3.connect(self.db_path)
+        return self._conn
 
     def init_db(self) -> None:
         """Initialize SQLite database with cache table."""
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS cache (
-                    id INTEGER PRIMARY KEY,
-                    url TEXT UNIQUE NOT NULL,
-                    file_hash TEXT NOT NULL,
-                    file_path TEXT NOT NULL,
-                    title TEXT,
-                    keyword TEXT NOT NULL,
-                    cached_date TEXT,
-                    published_date TEXT,
-                    engine TEXT
-                )
-            """)
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_keyword ON cache(keyword)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_url ON cache(url)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_cached_date ON cache(cached_date)")
-            conn.commit()
+        conn = self._get_conn()
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS cache (
+                id INTEGER PRIMARY KEY,
+                url TEXT UNIQUE NOT NULL,
+                file_hash TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                title TEXT,
+                keyword TEXT NOT NULL,
+                cached_date TEXT,
+                published_date TEXT,
+                engine TEXT
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_keyword ON cache(keyword)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_url ON cache(url)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cached_date ON cache(cached_date)")
+        conn.commit()
 
     def upsert(
         self,

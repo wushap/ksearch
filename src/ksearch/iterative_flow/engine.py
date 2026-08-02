@@ -2,6 +2,7 @@
 
 import logging
 import time
+import requests
 
 from ksearch.cache_layer import CacheManager
 from ksearch.converter import ContentConverter
@@ -268,7 +269,7 @@ class IterativeSearchEngine:
                 top_k=self.config.get("wiki_top_k", self.config.get("kbase_top_k", 5)),
                 max_hops=self.config.get("max_graph_hops", 2),
             )
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             logger.debug("Wiki-first search skipped: %s", exc)
             log_event(
                 "ksearch.iterative_flow.engine",
@@ -330,7 +331,7 @@ class IterativeSearchEngine:
                     "pages_updated": compile_result.pages_updated,
                 },
             )
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             logger.debug("Wiki raw ingest skipped: %s", exc)
             log_event(
                 "ksearch.iterative_flow.engine",
@@ -429,7 +430,7 @@ class IterativeSearchEngine:
                     "action": opt_result.quality.action,
                 },
             )
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError, KeyError, requests.RequestException) as exc:
             logger.warning("Iterative optimization failed: %s", exc)
             log_event(
                 "ksearch.iterative_flow.engine",

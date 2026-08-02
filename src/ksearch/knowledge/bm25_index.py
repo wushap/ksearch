@@ -52,8 +52,9 @@ def tokenize(text: str) -> list[str]:
 class BM25Index:
     """In-memory BM25 index over kbase documents.
 
-    Uses ``rank_bm25.BM25Okapi`` under the hood.  The index is rebuilt from
-    scratch on every mutation — acceptable for collections under 50k chunks.
+    Uses ``rank_bm25.BM25Okapi`` under the hood.  The index defers BM25
+    construction until query time (lazy rebuild) so that batch mutations
+    (add / remove) only pay the rebuild cost once.
     """
 
     def __init__(self) -> None:
@@ -63,6 +64,7 @@ class BM25Index:
         self._metadatas: list[dict] = []
         self._tokenized_corpus: list[list[str]] = []
         self._bm25 = None
+        self._dirty: bool = False
 
     # ------------------------------------------------------------------
     # public API
@@ -87,28 +89,33 @@ class BM25Index:
         documents: list[str],
         metadatas: list[dict] | None = None,
     ) -> None:
-        """Add documents to the index (rebuilds internally)."""
-        new_ids = self._ids + list(ids)
-        new_docs = self._contents + list(documents)
-        new_meta = self._metadatas + (
-            list(metadatas) if metadatas else [{} for _ in ids]
-        )
-        self.build(new_ids, new_docs, new_meta)
+        """Add documents incrementally — tokenize only new docs, mark dirty."""
+        new_metas = list(metadatas) if metadatas else [{} for _ in ids]
+        new_tokenized = [tokenize(doc) for doc in documents]
+        self._ids.extend(ids)
+        self._contents.extend(documents)
+        self._metadatas.extend(new_metas)
+        self._tokenized_corpus.extend(new_tokenized)
+        self._dirty = True
 
     def remove(self, ids: list[str]) -> None:
-        """Remove documents by *ids* (rebuilds without them)."""
+        """Remove documents by *ids* — filter local data, mark dirty."""
         id_set = set(ids)
         keep = [i for i, doc_id in enumerate(self._ids) if doc_id not in id_set]
-        self.build(
-            [self._ids[i] for i in keep],
-            [self._contents[i] for i in keep],
-            [self._metadatas[i] for i in keep],
-        )
+        if len(keep) == len(self._ids):
+            return
+        self._ids = [self._ids[i] for i in keep]
+        self._contents = [self._contents[i] for i in keep]
+        self._metadatas = [self._metadatas[i] for i in keep]
+        self._tokenized_corpus = [self._tokenized_corpus[i] for i in keep]
+        self._dirty = True
+        self._bm25 = None
 
     def query(self, query: str, top_k: int = 20) -> list[BM25Result]:
         """Return up to *top_k* results ranked by BM25 score."""
-        if self._bm25 is None or not self._ids:
+        if not self._ids:
             return []
+        self._rebuild_if_dirty()
 
         tokenized_query = tokenize(query)
         scores = self._bm25.get_scores(tokenized_query)
@@ -141,6 +148,13 @@ class BM25Index:
         self._metadatas.clear()
         self._tokenized_corpus.clear()
         self._bm25 = None
+        self._dirty = False
+
+    def _rebuild_if_dirty(self) -> None:
+        """Rebuild BM25 index only when mutations have occurred since last build."""
+        if self._dirty:
+            self._bm25 = _build_bm25(self._tokenized_corpus)
+            self._dirty = False
 
 
 def _build_bm25(tokenized_corpus: list[list[str]]):

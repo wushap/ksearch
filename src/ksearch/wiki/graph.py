@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -208,8 +209,6 @@ def normalize_title(value: str) -> str:
 
 
 def tokenize(text: str) -> set[str]:
-    import re
-
     return {
         token
         for token in re.findall(r"[a-zA-Z0-9][a-zA-Z0-9_-]{1,}", text.lower())

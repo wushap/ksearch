@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -126,9 +127,10 @@ def extract_snippet(raw_text: str, claim: str, context_lines: int = 2) -> str:
 
 
 def remove_source_markers(text: str) -> str:
-    import re
+    return _SOURCE_MARKER_RE.sub("", text)
 
-    return re.sub(r"\[source:\s*sha256:[A-Fa-f0-9]+\]", "", text)
+
+_SOURCE_MARKER_RE = re.compile(r"\[source:\s*sha256:[A-Fa-f0-9]+\]")
 
 
 __all__ = ["TraceResult", "WikiTraceError", "WikiTracer", "extract_snippet"]

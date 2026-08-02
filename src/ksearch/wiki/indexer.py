@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -190,8 +191,6 @@ def page_type_order(page_type: str) -> int:
 
 
 def content_hash(text: str) -> str:
-    import hashlib
-
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

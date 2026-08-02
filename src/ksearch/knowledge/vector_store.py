@@ -107,7 +107,7 @@ class KnowledgeVectorStore:
                 documents=documents,
                 metadatas=metadatas,
             )
-            self._rebuild_bm25()
+            self.bm25.add(ids, documents, metadatas)
             return
 
         from qdrant_client.models import PointStruct
@@ -122,7 +122,7 @@ class KnowledgeVectorStore:
         ]
         self.client.upsert(collection_name=self.collection_name, points=points)
 
-        self._rebuild_bm25()
+        self.bm25.add(ids, documents, metadatas)
 
     def query(
         self,

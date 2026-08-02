@@ -1,11 +1,13 @@
 """Search orchestration service."""
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 from ksearch.cache_layer import CacheManager
 from ksearch.converter import ContentConverter
 from ksearch.debug_logging import log_event
 from ksearch.models import ResultEntry, SearchResult
+from ksearch.searching.query_parser import ParsedQuery, filter_results, parse_query
 from ksearch.searxng import SearXNGClient
 
 
@@ -19,6 +21,9 @@ SKIP_URL_PATTERNS = [
     "sputniknews.cn",
 ]
 
+# Default concurrency for URL fetching/conversion
+_DEFAULT_MAX_WORKERS = 4
+
 
 def should_skip_url(url: str) -> bool:
     """Check if URL should be skipped."""
@@ -29,20 +34,29 @@ def should_skip_url(url: str) -> bool:
 
 
 class SearchEngine:
-    """Orchestrates search flow: cache -> network -> convert -> store."""
+    """Orchestrates search flow: parse -> cache -> network -> convert -> store."""
 
     def __init__(
         self,
         cache: CacheManager,
         searxng: SearXNGClient,
         converter: ContentConverter,
+        max_workers: int = _DEFAULT_MAX_WORKERS,
     ):
         self.cache = cache
         self.searxng = searxng
         self.converter = converter
+        self.max_workers = max_workers
 
     def search(self, keyword: str, options: dict) -> list[ResultEntry]:
-        """Execute search with given keyword and options."""
+        """Execute search with given keyword and options.
+
+        The keyword is parsed for advanced operators (site:, filetype:,
+        intitle:, quoted phrases, boolean) before querying SearXNG.
+        """
+        parsed = parse_query(keyword)
+        searxng_query = parsed.to_searxng_query()
+
         results = []
         cached_urls = set()
         exact_count = 0
@@ -103,8 +117,8 @@ class SearchEngine:
                     file_path=entry.file_path,
                     cached=True,
                     source=entry.engine,
-                        cached_date=entry.cached_date,
-                    ))
+                    cached_date=entry.cached_date,
+                ))
         else:
             log_event(
                 "ksearch.search",
@@ -117,16 +131,21 @@ class SearchEngine:
                 "ksearch.search",
                 "network_search_start",
                 {
-                    "keyword": keyword,
+                    "keyword": searxng_query,
                     "time_range": options.get("time_range"),
                     "max_results": options.get("max_results", 10),
+                    "has_operators": parsed.has_operators,
                 },
             )
             network_results = self.searxng.search(
-                query=keyword,
+                query=searxng_query,
                 time_range=options.get("time_range"),
                 max_results=options.get("max_results", 10),
             )
+
+            # Apply client-side filters (intitle, filetype)
+            if parsed.has_operators:
+                network_results = filter_results(network_results, parsed)
 
             new_results = [r for r in network_results if r.url not in cached_urls]
             if new_results:
@@ -135,7 +154,7 @@ class SearchEngine:
                     "ksearch.search",
                     "network_search_results",
                     {
-                        "keyword": keyword,
+                        "keyword": searxng_query,
                         "raw_count": len(network_results),
                         "deduped_count": len(new_results),
                         "skipped_count": len(new_results) - len(filtered_results),
@@ -154,7 +173,7 @@ class SearchEngine:
                     "ksearch.search",
                     "network_search_results",
                     {
-                        "keyword": keyword,
+                        "keyword": searxng_query,
                         "raw_count": len(network_results),
                         "deduped_count": 0,
                         "skipped_count": 0,
@@ -180,15 +199,45 @@ class SearchEngine:
         keyword: str,
         timeout: int = 30,
     ) -> list[ResultEntry]:
-        """Convert URLs to Markdown and store in cache."""
+        """Convert URLs to Markdown and store in cache.
+
+        Uses a thread pool for concurrent URL fetching to reduce latency.
+        """
         entries = []
-        for result in results:
-            try:
-                entry = self._process_result(result, keyword)
+        errors = []
+
+        if len(results) <= 1:
+            # Single result: no thread pool overhead
+            for result in results:
+                entry, error = self._process_result_safe(result, keyword)
                 if entry:
                     entries.append(entry)
-            except Exception:
-                continue
+                if error:
+                    errors.append(error)
+        else:
+            with ThreadPoolExecutor(max_workers=min(self.max_workers, len(results))) as pool:
+                futures = {
+                    pool.submit(self._process_result_safe, result, keyword): result
+                    for result in results
+                }
+                for future in as_completed(futures):
+                    entry, error = future.result()
+                    if entry:
+                        entries.append(entry)
+                    if error:
+                        errors.append(error)
+
+        if errors:
+            log_event(
+                "ksearch.search",
+                "conversion_errors",
+                {
+                    "keyword": keyword,
+                    "error_count": len(errors),
+                    "errors": errors[:5],  # cap logged errors
+                },
+                level="WARNING",
+            )
 
         log_event(
             "ksearch.search",
@@ -197,20 +246,24 @@ class SearchEngine:
                 "keyword": keyword,
                 "requested_count": len(results),
                 "stored_count": len(entries),
+                "error_count": len(errors),
             },
         )
         return entries
 
-    def _process_result(
+    def _process_result_safe(
         self,
         result: SearchResult,
         keyword: str,
-    ) -> Optional[ResultEntry]:
-        """Process single result: convert -> store."""
+    ) -> tuple[Optional[ResultEntry], Optional[str]]:
+        """Process single result with structured error handling.
+
+        Returns (entry, error_message). One of the two is always None.
+        """
         try:
             content = self.converter.convert_url(result.url)
             if not content:
-                return None
+                return None, f"empty content from {result.url}"
 
             file_path = self.cache.save(
                 url=result.url,
@@ -231,9 +284,16 @@ class SearchEngine:
                 cached=False,
                 source=result.engine,
                 cached_date="",
-            )
-        except Exception:
-            return None
+            ), None
+        except Exception as exc:
+            return None, f"{result.url}: {type(exc).__name__}: {exc}"
 
 
-__all__ = ["SearchEngine", "SKIP_URL_PATTERNS", "should_skip_url"]
+__all__ = [
+    "SearchEngine",
+    "SKIP_URL_PATTERNS",
+    "should_skip_url",
+    "parse_query",
+    "ParsedQuery",
+    "filter_results",
+]
