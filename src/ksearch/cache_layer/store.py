@@ -21,10 +21,22 @@ class CacheStore:
         return os.path.join(self.store_dir, f"{hash_url(url)}.md")
 
     def write(self, url: str, content: str) -> str:
-        """Write markdown content for a URL and return the cache file path."""
+        """Write markdown content for a URL and return the cache file path.
+
+        Uses atomic write-to-temp-then-rename to avoid partial files on crash.
+        """
         file_path = self.path_for(url)
-        with open(file_path, "w") as f:
-            f.write(content)
+        tmp_path = file_path + ".tmp"
+        try:
+            with open(tmp_path, "w") as f:
+                f.write(content)
+            os.replace(tmp_path, file_path)
+        except BaseException:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
         return file_path
 
     def read(self, file_path: str) -> str:
