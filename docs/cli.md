@@ -1,5 +1,7 @@
 # CLI Reference
 
+English | [简体中文](./cli.zh-CN.md)
+
 This is a task-oriented reference for the main command groups. Run `ksearch --help` or any subcommand `--help` for exact option defaults.
 
 ## Search

@@ -1,5 +1,7 @@
 # Project Architecture
 
+English | [简体中文](./project-architecture.zh-CN.md)
+
 ## Overview
 
 `ksearch` is a research-oriented CLI that combines:

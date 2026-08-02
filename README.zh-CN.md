@@ -216,10 +216,13 @@ uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.
 
 更多文档：
 
-- [LLM Wiki 模式](docs/llm-wiki-mode.md)
-- [CLI 参考](docs/cli.md)
-- [离线 Evals](docs/evals.md)
-- [v0.3 迁移指南](docs/migration-v0.3.md)
+- [文档索引](docs/README.zh-CN.md)
+- [LLM Wiki 模式](docs/llm-wiki-mode.zh-CN.md)
+- [CLI 参考](docs/cli.zh-CN.md)
+- [离线 Evals](docs/evals.zh-CN.md)
+- [v0.3 迁移指南](docs/migration-v0.3.zh-CN.md)
+- [项目架构](docs/project-architecture.zh-CN.md)
+- [内容优化](docs/content-optimization.zh-CN.md)
 
 ## 知识库命令
 

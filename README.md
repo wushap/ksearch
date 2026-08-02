@@ -217,10 +217,13 @@ uv run ksearch test-evals --golden-path examples/llm-wiki/evals/eval_golden_set.
 
 More detail:
 
+- [Documentation Index](docs/README.md)
 - [LLM Wiki Mode](docs/llm-wiki-mode.md)
 - [CLI Reference](docs/cli.md)
 - [Offline Evals](docs/evals.md)
 - [v0.3 Migration Guide](docs/migration-v0.3.md)
+- [Project Architecture](docs/project-architecture.md)
+- [Content Optimization](docs/content-optimization.md)
 
 ## Knowledge Base Commands
 

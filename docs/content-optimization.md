@@ -1,5 +1,7 @@
 # Content Optimization Module
 
+English | [简体中文](./content-optimization.zh-CN.md)
+
 ## Overview
 
 The `content_optimization` module adds AI-driven iterative content refinement to ksearch. It uses a local LLM (via Ollama) to evaluate search result quality, identify information gaps, and iteratively improve results until a confidence threshold is met.

@@ -1,5 +1,7 @@
 # Migration Guide: v0.3 Compounding Wiki
 
+English | [简体中文](./migration-v0.3.zh-CN.md)
+
 v0.3 adds a Markdown wiki layer without removing the older cache and kbase workflows.
 
 ## What Changed

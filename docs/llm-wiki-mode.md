@@ -1,5 +1,7 @@
 # LLM Wiki Mode
 
+English | [简体中文](./llm-wiki-mode.zh-CN.md)
+
 `ksearch wiki` is the local-first knowledge layer for v0.3. It turns raw evidence into a Markdown wiki graph that can be searched, linted, exported, and used by agents without relying on a live model or network at query time.
 
 ## Mental Model

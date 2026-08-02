@@ -1,5 +1,7 @@
 # Offline Evals
 
+English | [简体中文](./evals.zh-CN.md)
+
 `ksearch test-evals` runs deterministic regression guardrails for the wiki-first runtime. The default golden set lives at `tests/fixtures/evals/eval_golden_set.json`.
 
 ## What Evals Check
