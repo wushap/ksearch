@@ -7,25 +7,7 @@ from ksearch.converter import ContentConverter
 from ksearch.debug_logging import log_event
 from ksearch.models import ResultEntry, SearchResult
 from ksearch.searxng import SearXNGClient
-
-
-SKIP_URL_PATTERNS = [
-    "youtube.com",
-    "youtu.be",
-    "vimeo.com",
-    "tiktok.com",
-    "dailymotion.com",
-    "twitch.tv",
-    "sputniknews.cn",
-]
-
-
-def should_skip_url(url: str) -> bool:
-    """Check if URL should be skipped."""
-    for pattern in SKIP_URL_PATTERNS:
-        if pattern in url.lower():
-            return True
-    return False
+from ksearch.web.url_policy import SKIP_URL_PATTERNS, should_skip_url
 
 
 class SearchEngine:
@@ -236,4 +218,4 @@ class SearchEngine:
             return None
 
 
-__all__ = ["SearchEngine", "SKIP_URL_PATTERNS", "should_skip_url"]
+__all__ = ["SearchEngine"]
