@@ -17,6 +17,20 @@ def test_cache_layer_service_module_exists_and_matches_public_cache_manager():
     assert CacheManager is LayeredCacheManager
 
 
+from ksearch.cache_layer.repository import CacheRepository
+
+
+def test_cache_repository_uses_wal_journal_mode():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        repo = CacheRepository(db_path)
+
+        with sqlite3.connect(db_path) as conn:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+
+        assert mode == "wal"
+
+
 def test_cache_manager_init():
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = os.path.join(tmpdir, "test.db")
