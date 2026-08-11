@@ -4,6 +4,12 @@ import tempfile
 
 import pytest
 
+try:
+    import chromadb  # noqa: F401
+    _has_chromadb = True
+except ImportError:
+    _has_chromadb = False
+
 from ksearch.knowledge.collections import (
     CACHE_PAGES_COLLECTION,
     RAW_SOURCES_COLLECTION,
@@ -48,6 +54,7 @@ def test_vector_payload_validation_requires_layer_identity_and_hash():
         validate_vector_payload(payload, expected_layer="wiki")
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 def test_known_collection_rejects_missing_payload_fields():
     with tempfile.TemporaryDirectory() as tmpdir:
         store = KnowledgeVectorStore(
@@ -66,6 +73,7 @@ def test_known_collection_rejects_missing_payload_fields():
             )
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 def test_querying_wiki_collection_never_returns_cache_chunks():
     with tempfile.TemporaryDirectory() as tmpdir:
         store = KnowledgeVectorStore(

@@ -5,6 +5,12 @@ import tempfile
 import pytest
 from unittest.mock import patch
 
+try:
+    import chromadb  # noqa: F401
+    _has_chromadb = True
+except ImportError:
+    _has_chromadb = False
+
 from ksearch.knowledge.base import KnowledgeBase, KnowledgeBaseEntry, KnowledgeBaseSearchResult
 from ksearch.knowledge.collections import CACHE_PAGES_COLLECTION
 
@@ -46,6 +52,7 @@ class TestKnowledgeBaseEntry:
         assert entry.metadata["custom"] == "value"
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseChroma:
     """Test KnowledgeBase with Chroma embedded mode."""
 
@@ -216,6 +223,7 @@ class TestKnowledgeBaseChroma:
         os.unlink(filepath)
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseChunking:
     """Test text chunking functionality."""
 
@@ -280,6 +288,7 @@ class TestKnowledgeBaseChunking:
         ]
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseServiceAssembly:
     def test_kbase_exposes_knowledge_service_collaborator(self):
         """KnowledgeBase should assemble a knowledge service collaborator."""
@@ -290,6 +299,7 @@ class TestKnowledgeBaseServiceAssembly:
             assert isinstance(kbase._service, KnowledgeService)
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseExtensionHooks:
     def test_ingest_file_honors_chunk_store_and_id_hooks(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -381,6 +391,7 @@ class TestKnowledgeBaseExtensionHooks:
                 )
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseMetadata:
     def test_init_writes_metadata_file(self):
         """kbase initialization should persist embedding metadata."""
@@ -460,6 +471,7 @@ class TestKnowledgeBaseMetadata:
                 )
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseStats:
     def test_stats_reports_chunks_files_sources_and_size(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -487,6 +499,7 @@ class TestKnowledgeBaseStats:
             assert stats["sources"]["web"] == 1
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestKnowledgeBaseContentIngest:
     def test_ingest_file_from_content_prefers_provided_file_path(self):
         with tempfile.TemporaryDirectory() as tmpdir:
