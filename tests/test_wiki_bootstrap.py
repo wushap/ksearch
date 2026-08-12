@@ -9,9 +9,16 @@ from ksearch.__main__ import app
 from ksearch.storage.layout import StorageResolver
 from ksearch.wiki.bootstrap import WikiBootstrapper
 
+import re
+
 
 runner = CliRunner()
 
+
+
+def _strip_ansi(text: str) -> str:
+    """Strip ANSI escape codes from terminal output."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 def _hash_file(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -117,5 +124,5 @@ def test_wiki_mutating_commands_expose_non_interactive_confirmation_flag():
     for command in commands:
         result = runner.invoke(app, command)
         assert result.exit_code == 0
-        assert "--yes" in result.output
+        assert "--yes" in _strip_ansi(result.output)
         assert "-y" in result.output

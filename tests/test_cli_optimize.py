@@ -1,3 +1,4 @@
+import re
 """Tests for optimize CLI command."""
 
 from unittest.mock import MagicMock, patch
@@ -9,6 +10,11 @@ from ksearch.models import OptimizationResult, QualityAssessment
 
 runner = CliRunner()
 
+
+
+def _strip_ansi(text: str) -> str:
+    """Strip ANSI escape codes from terminal output."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 def test_optimize_command_registered():
     """Test that optimize command is registered on the app."""
@@ -92,4 +98,4 @@ def test_optimize_save_report_cli_writes_structured_report(tmp_path):
     text = reports[0].read_text(encoding="utf-8")
     assert "type: report" in text
     assert "Research Report: Agent Memory" in result.output
-    assert "[[Agent Memory]]" in result.output
+    assert "[[Agent Memory]]" in _strip_ansi(result.output)

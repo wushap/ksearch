@@ -1,6 +1,7 @@
 """Tests for ksearch CLI entry points."""
 
 import json
+import re
 import os
 import tempfile
 
@@ -11,6 +12,11 @@ from ksearch.__main__ import app
 
 runner = CliRunner()
 
+
+
+def _strip_ansi(text: str) -> str:
+    """Strip ANSI escape codes from terminal output."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 def _mock_health_dependencies(monkeypatch, home: str | None = None) -> None:
     class FakeEmbedder:
@@ -440,7 +446,7 @@ def test_search_command_invalid_config_reports_error(monkeypatch):
     result = runner.invoke(app, ["search", "broken config"])
 
     assert result.exit_code == 1
-    assert "Invalid JSON in config file /tmp/bad.json" in result.output
+    assert "Invalid JSON in config file /tmp/bad.json" in _strip_ansi(result.output)
 
 
 def test_kbase_query_command_uses_config_file_defaults(monkeypatch):
