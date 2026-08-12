@@ -283,3 +283,54 @@ def test_convert_and_store_preserves_input_order():
         # Results should be in original input order, not completion order
         assert entries[0].url == "https://example.com/slow"
         assert entries[1].url == "https://example.com/fast"
+
+
+def test_convert_and_store_logs_conversion_errors(tmp_path, monkeypatch):
+    """Verify that failed conversions are logged with error count."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    cache = Mock()
+    cache.save.return_value = str(tmp_path / "result.md")
+
+    searxng = Mock(spec=SearXNGClient)
+    converter = Mock(spec=ContentConverter)
+
+    # First conversion succeeds, second fails
+    converter.convert_url.side_effect = [
+        "Valid content that is long enough to pass.",
+        RuntimeError("Connection timeout"),
+    ]
+
+    session = start_debug_session(
+        argv=["--debug", "search", "python"],
+        cwd="/work/tree",
+        command="search",
+    )
+
+    engine = SearchEngine(cache, searxng, converter, max_workers=1)
+    results = [
+        SearchResult(url="https://example.com/ok", title="OK", content="", engine="g", published_date=""),
+        SearchResult(url="https://example.com/fail", title="Fail", content="", engine="g", published_date=""),
+    ]
+    entries = engine._convert_and_store(results, "test", timeout=30)
+    finish_debug_session(success=True, command="search", summary={"entry_count": len(entries)})
+
+    events = [
+        json.loads(line)
+        for line in (session.debug_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+
+    # Should have a conversion_complete event
+    complete_events = [e for e in events if e["event"] == "conversion_complete"]
+    assert len(complete_events) == 1
+    assert complete_events[0]["data"]["stored_count"] == 1
+    assert complete_events[0]["data"]["error_count"] == 1
+
+    # Should have a conversion_errors event
+    error_events = [e for e in events if e["event"] == "conversion_errors"]
+    assert len(error_events) == 1
+    assert error_events[0]["data"]["error_count"] == 1
+
+    # Only the successful entry should be returned
+    assert len(entries) == 1
+    assert entries[0].url == "https://example.com/ok"
