@@ -26,6 +26,15 @@ def test_should_skip_url_known_problematic_urls():
     assert not should_skip_url("https://example.com/article")
 
 
+def test_should_skip_url_domain_matching_no_false_positives():
+    """Domain-level matching should not skip URLs that merely contain a pattern substring."""
+    assert not should_skip_url("https://not-youtube.com/article")
+    assert not should_skip_url("https://example.com/youtube.com/fake")
+    assert not should_skip_url("https://vimeo-info.com/page")
+    assert should_skip_url("https://m.youtube.com/watch?v=abc")
+    assert should_skip_url("https://www.twitch.tv/stream")
+
+
 def test_content_converter_convert_url_success():
     mock_result = Mock()
     # Use longer content to pass minimum length check (50 chars)
