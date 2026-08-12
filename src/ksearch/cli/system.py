@@ -98,12 +98,14 @@ def register_stats_command(app: typer.Typer) -> None:
                 },
             )
         except Exception as exc:
+            console.print(f"[red]Failed to retrieve stats: {type(exc).__name__}[/red]")
+            console.print("[dim]Check that the cache database is accessible and not corrupted.[/dim]")
             log_command_failure(
                 "ksearch.cli.stats",
                 error=exc,
                 summary={"subcommand": "stats"},
             )
-            raise
+            raise typer.Exit(1)
 
 
 def register_config_command(app: typer.Typer) -> None:
@@ -262,12 +264,14 @@ def register_health_command(app: typer.Typer) -> None:
                 },
             )
         except Exception as exc:
+            console.print(f"[red]Health check failed: {type(exc).__name__}[/red]")
+            console.print("[dim]Check that Docker services are running (docker compose up -d).[/dim]")
             log_command_failure(
                 "ksearch.cli.health",
                 error=exc,
                 summary={"subcommand": "health"},
             )
-            raise
+            raise typer.Exit(1)
 
 
 __all__ = [

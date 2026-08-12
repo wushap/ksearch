@@ -233,12 +233,14 @@ def register_search_command(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
         except Exception as exc:
+            console.print(f"[red]Search failed: {type(exc).__name__}[/red]")
+            console.print("[dim]Try running with --verbose for details, or check that SearXNG is running (docker compose up -d)[/dim]")
             log_command_failure(
                 "ksearch.cli.search",
                 error=exc,
                 summary={"keyword": keyword},
             )
-            raise
+            raise typer.Exit(1)
 
 
 __all__ = ["SearchEngine", "register_search_command"]
