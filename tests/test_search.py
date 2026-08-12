@@ -243,3 +243,43 @@ def test_search_engine_exact_cache_path_logs_final_counts(tmp_path, monkeypatch)
     assert search_complete["data"]["result_count"] == 1
     assert search_complete["data"]["cached_count"] == 1
     assert search_complete["data"]["network_count"] == 0
+
+
+def test_convert_and_store_preserves_input_order():
+    """Verify that _convert_and_store returns results in original SearXNG order
+    even when ThreadPoolExecutor completes futures out of order."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        store_dir = os.path.join(tmpdir, "store")
+
+        cache = CacheManager(db_path, store_dir)
+        searxng = Mock(spec=SearXNGClient)
+        converter = Mock(spec=ContentConverter)
+
+        # Simulate slow conversion for first result, fast for second
+        call_count = [0]
+
+        def slow_then_fast(url):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                time.sleep(0.05)  # First call is slow
+            return f"Content from {url}"
+
+        converter.convert_url.side_effect = slow_then_fast
+
+        engine = SearchEngine(cache, searxng, converter, max_workers=2)
+
+        results = [
+            SearchResult(url="https://example.com/slow", title="Slow", content="", engine="g", published_date=""),
+            SearchResult(url="https://example.com/fast", title="Fast", content="", engine="g", published_date=""),
+        ]
+
+        entries = engine._convert_and_store(results, "test", timeout=30)
+
+        assert len(entries) == 2
+        # Results should be in original input order, not completion order
+        assert entries[0].url == "https://example.com/slow"
+        assert entries[1].url == "https://example.com/fast"
