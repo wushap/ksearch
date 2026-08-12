@@ -47,6 +47,7 @@ class CacheRepository:
     def init_db(self) -> None:
         """Initialize SQLite database with cache table."""
         conn = self._get_conn()
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS cache (
                 id INTEGER PRIMARY KEY,

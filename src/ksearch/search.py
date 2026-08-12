@@ -2,7 +2,8 @@
 
 import warnings
 
-from ksearch.searching.service import SKIP_URL_PATTERNS, SearchEngine, should_skip_url
+from ksearch.searching.service import SearchEngine
+from ksearch.web.url_policy import SKIP_URL_PATTERNS, should_skip_url
 
 warnings.warn(
     "ksearch.search is deprecated. Use ksearch.searching instead.",

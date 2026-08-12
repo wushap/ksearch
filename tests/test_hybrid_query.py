@@ -4,11 +4,18 @@ import tempfile
 import pytest
 from unittest.mock import Mock, patch
 
+try:
+    import chromadb  # noqa: F401
+    _has_chromadb = True
+except ImportError:
+    _has_chromadb = False
+
 from ksearch.knowledge.service import KnowledgeService
 from ksearch.knowledge.vector_store import KnowledgeVectorStore
 from ksearch.knowledge.bm25_index import BM25Index
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestRRFMerge:
     """Test the RRF merge logic in hybrid_query using a real Chroma store."""
 
@@ -123,6 +130,7 @@ class TestRRFMerge:
         assert len(results) <= 3
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestNormalizeVectorResults:
     """Test _normalize_vector_results for Chroma backend."""
 
@@ -155,6 +163,7 @@ class TestNormalizeVectorResults:
         assert abs(results[0]["score"] - 0.7) < 1e-9
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 class TestBM25Lifecycle:
     """Test BM25 index stays in sync with vector store mutations."""
 
@@ -286,6 +295,7 @@ def test_knowledge_service_preserves_relevance_signals_in_result_metadata():
     assert results[0]["metadata"]["rerank_score"] == pytest.approx(0.82)
 
 
+@pytest.mark.skipif(not _has_chromadb, reason="chromadb not installed")
 def test_hybrid_query_logs_bm25_and_vector_counts():
     def make_embedding(seed: int) -> list[float]:
         vec = [float((seed * (i + 1)) % 10) / 10.0 for i in range(8)]

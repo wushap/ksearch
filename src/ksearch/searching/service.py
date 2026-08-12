@@ -9,28 +9,11 @@ from ksearch.debug_logging import log_event
 from ksearch.models import ResultEntry, SearchResult
 from ksearch.searching.query_parser import ParsedQuery, filter_results, parse_query
 from ksearch.searxng import SearXNGClient
+from ksearch.web.url_policy import SKIP_URL_PATTERNS, should_skip_url
 
-
-SKIP_URL_PATTERNS = [
-    "youtube.com",
-    "youtu.be",
-    "vimeo.com",
-    "tiktok.com",
-    "dailymotion.com",
-    "twitch.tv",
-    "sputniknews.cn",
-]
 
 # Default concurrency for URL fetching/conversion
 _DEFAULT_MAX_WORKERS = 4
-
-
-def should_skip_url(url: str) -> bool:
-    """Check if URL should be skipped."""
-    for pattern in SKIP_URL_PATTERNS:
-        if pattern in url.lower():
-            return True
-    return False
 
 
 class SearchEngine:
@@ -289,11 +272,4 @@ class SearchEngine:
             return None, f"{result.url}: {type(exc).__name__}: {exc}"
 
 
-__all__ = [
-    "SearchEngine",
-    "SKIP_URL_PATTERNS",
-    "should_skip_url",
-    "parse_query",
-    "ParsedQuery",
-    "filter_results",
-]
+__all__ = ["SearchEngine"]

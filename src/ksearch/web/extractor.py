@@ -29,8 +29,8 @@ class WebContentConverter:
             )
         }
 
-    def _extract_main_content(self, url: str) -> str:
-        """Fetch page HTML and extract the primary article body when possible."""
+    def _extract_main_content(self, html: str, url: str) -> str:
+        """Extract the primary article body from HTML text when possible."""
         if trafilatura_extract is None:
             log_event(
                 "ksearch.web.extractor",
@@ -40,20 +40,8 @@ class WebContentConverter:
             )
             return ""
 
-        try:
-            response = requests.get(url, headers=self._headers, timeout=self.url_timeout)
-            response.raise_for_status()
-        except Exception as exc:
-            log_event(
-                "ksearch.web.extractor",
-                "main_content_fetch_failed",
-                {"url": url, "message": str(exc)},
-                level="WARNING",
-            )
-            return ""
-
         extracted = trafilatura_extract(
-            response.text,
+            html,
             url=url,
             output_format="markdown",
             include_comments=False,
@@ -77,14 +65,14 @@ class WebContentConverter:
         )
         return cleaned
 
-    def _convert_with_markitdown(self, url: str) -> str:
+    def _convert_with_markitdown(self, response: requests.Response, url: str) -> str:
         """Fallback conversion path using markitdown."""
         result_container = []
         exception_container = []
 
         def worker():
             try:
-                result = self._md.convert(url)
+                result = self._md.convert(response)
                 result_container.append(result.text_content)
             except Exception as exc:
                 exception_container.append(exc)
@@ -121,7 +109,19 @@ class WebContentConverter:
 
     def convert_url(self, url: str) -> str:
         """Convert URL content to Markdown and clean noise."""
-        cleaned = self._extract_main_content(url)
+        try:
+            response = requests.get(url, headers=self._headers, timeout=self.url_timeout)
+            response.raise_for_status()
+        except Exception as exc:
+            log_event(
+                "ksearch.web.extractor",
+                "fetch_failed",
+                {"url": url, "message": str(exc)},
+                level="WARNING",
+            )
+            return ""
+
+        cleaned = self._extract_main_content(response.text, url)
         if len(cleaned) < 50:
             if cleaned:
                 log_event(
@@ -130,7 +130,7 @@ class WebContentConverter:
                     {"url": url, "content_preview": cleaned},
                     level="WARNING",
                 )
-            cleaned = self._convert_with_markitdown(url)
+            cleaned = self._convert_with_markitdown(response, url)
         if len(cleaned) < 50:
             log_event(
                 "ksearch.web.extractor",

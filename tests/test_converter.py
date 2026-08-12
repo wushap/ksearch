@@ -31,7 +31,13 @@ def test_content_converter_convert_url_success():
     # Use longer content to pass minimum length check (50 chars)
     mock_result.text_content = "# Converted Content\n\nThis is markdown content that should be preserved after cleaning."
 
-    with patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
+    response = Mock()
+    response.text = "<html><body>short</body></html>"
+    response.raise_for_status = Mock()
+
+    with patch("ksearch.web.extractor.requests.get", return_value=response), \
+         patch("ksearch.web.extractor.trafilatura_extract", return_value="too short"), \
+         patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
         mock_md = Mock()
         mock_md.convert.return_value = mock_result
         mock_md_class.return_value = mock_md
@@ -43,7 +49,13 @@ def test_content_converter_convert_url_success():
 
 
 def test_content_converter_convert_url_failure():
-    with patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
+    response = Mock()
+    response.text = "<html><body>short</body></html>"
+    response.raise_for_status = Mock()
+
+    with patch("ksearch.web.extractor.requests.get", return_value=response), \
+         patch("ksearch.web.extractor.trafilatura_extract", return_value="too short"), \
+         patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
         mock_md = Mock()
         mock_md.convert.side_effect = Exception("Conversion failed")
         mock_md_class.return_value = mock_md
@@ -76,7 +88,13 @@ def test_converter_returns_empty_for_short_content():
     mock_result = Mock()
     mock_result.text_content = "Redirecting to </>..."  # Only 21 chars
 
-    with patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
+    response = Mock()
+    response.text = "<html><body>short</body></html>"
+    response.raise_for_status = Mock()
+
+    with patch("ksearch.web.extractor.requests.get", return_value=response), \
+         patch("ksearch.web.extractor.trafilatura_extract", return_value="too short"), \
+         patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
         mock_md = Mock()
         mock_md.convert.return_value = mock_result
         mock_md_class.return_value = mock_md
@@ -97,7 +115,13 @@ def test_converter_returns_empty_when_cleaned_content_drops_below_threshold():
         "Short body.\n"
     )
 
-    with patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
+    response = Mock()
+    response.text = "<html><body>short</body></html>"
+    response.raise_for_status = Mock()
+
+    with patch("ksearch.web.extractor.requests.get", return_value=response), \
+         patch("ksearch.web.extractor.trafilatura_extract", return_value="too short"), \
+         patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
         mock_md = Mock()
         mock_md.convert.return_value = mock_result
         mock_md_class.return_value = mock_md
@@ -114,7 +138,7 @@ def test_convert_url_prefers_main_content_extraction():
     response.text = "<html><body><article><h1>Title</h1><p>Main content only.</p></article></body></html>"
     response.raise_for_status = Mock()
 
-    with patch("ksearch.web.extractor.requests.get", return_value=response), patch(
+    with patch("ksearch.web.extractor.requests.get", return_value=response) as mock_get, patch(
         "ksearch.web.extractor.trafilatura_extract",
         return_value="# Title\n\nMain content only with enough detail to pass the length threshold.",
     ), patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
@@ -125,6 +149,7 @@ def test_convert_url_prefers_main_content_extraction():
         result = converter.convert_url("https://example.com/article")
 
         assert "Main content only" in result
+        mock_get.assert_called_once()
         mock_md.convert.assert_not_called()
 
 
@@ -137,7 +162,7 @@ def test_convert_url_falls_back_to_markitdown_when_extraction_unavailable():
     mock_result = Mock()
     mock_result.text_content = "# Converted Content\n\nThis is markdown content that should be preserved after cleaning."
 
-    with patch("ksearch.web.extractor.requests.get", return_value=response), patch(
+    with patch("ksearch.web.extractor.requests.get", return_value=response) as mock_get, patch(
         "ksearch.web.extractor.trafilatura_extract",
         return_value="too short",
     ), patch("ksearch.web.extractor.MarkItDown") as mock_md_class:
@@ -149,6 +174,7 @@ def test_convert_url_falls_back_to_markitdown_when_extraction_unavailable():
         result = converter.convert_url("https://example.com/article")
 
         assert "# Converted Content" in result
+        mock_get.assert_called_once()
         mock_md.convert.assert_called_once()
 
 

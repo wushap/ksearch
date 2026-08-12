@@ -18,6 +18,20 @@ def test_cache_layer_service_module_exists_and_matches_public_cache_manager():
     assert CacheManager is LayeredCacheManager
 
 
+from ksearch.cache_layer.repository import CacheRepository
+
+
+def test_cache_repository_uses_wal_journal_mode():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test.db")
+        repo = CacheRepository(db_path)
+
+        with sqlite3.connect(db_path) as conn:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+
+        assert mode == "wal"
+
+
 def test_cache_manager_init():
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = os.path.join(tmpdir, "test.db")
@@ -357,3 +371,18 @@ def test_cache_manager_logs_save_and_lookup_events(tmp_path, monkeypatch):
     assert "cache_save" in event_names
     assert "cache_exact_match" in event_names
     assert "cache_partial_match" in event_names
+
+
+def test_cache_store_write_leaves_no_temp_files():
+    from ksearch.cache_layer.store import CacheStore
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = CacheStore(tmpdir)
+        store.write("https://example.com/a", "content A")
+        store.write("https://example.com/b", "content B")
+
+        files = os.listdir(tmpdir)
+        assert files, "cache store directory should have files"
+        assert not any(f.endswith(".tmp") for f in files), (
+            f"temp files remain after write: {[f for f in files if f.endswith('.tmp')]}"
+        )
