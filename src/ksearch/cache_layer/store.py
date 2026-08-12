@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import tempfile
 
 
 def hash_url(url: str) -> str:
@@ -26,7 +27,7 @@ class CacheStore:
         Uses atomic write-to-temp-then-rename to avoid partial files on crash.
         """
         file_path = self.path_for(url)
-        tmp_path = file_path + ".tmp"
+        tmp_path = tempfile.NamedTemporaryFile(dir=self.store_dir, delete=False).name
         try:
             with open(tmp_path, "w") as f:
                 f.write(content)
