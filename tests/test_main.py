@@ -44,7 +44,7 @@ def test_app_help_uses_ksearch_as_primary_name():
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    assert "ksearch" in result.output
+    assert "ksearch" in _strip_ansi(result.output)
 
 
 def test_root_debug_flag_creates_session_for_health(monkeypatch, tmp_path):
@@ -141,9 +141,9 @@ def test_kbase_phase10_alias_commands_are_registered():
     result = runner.invoke(app, ["kbase", "--help"])
 
     assert result.exit_code == 0
-    assert "add" in result.output
-    assert "search" in result.output
-    assert "reindex" in result.output
+    assert "add" in _strip_ansi(result.output)
+    assert "search" in _strip_ansi(result.output)
+    assert "reindex" in _strip_ansi(result.output)
 
 
 def test_kbase_add_search_and_reindex_aliases_work(tmp_path):
@@ -192,7 +192,7 @@ def test_kbase_add_search_and_reindex_aliases_work(tmp_path):
 
     assert add_result.exit_code == 0
     assert search_result.exit_code == 0
-    assert "Alias Doc" in search_result.output
+    assert "Alias Doc" in _strip_ansi(search_result.output)
     assert reindex_result.exit_code == 0
     payload = json.loads(reindex_result.output)
     assert payload["entries"] > 0
@@ -244,8 +244,8 @@ def test_health_command_runs_without_name_error(monkeypatch):
 
     assert result.exit_code == 0
     assert FakeEmbedder.created is True
-    assert "Service Health" in result.output
-    assert "SearXNG" in result.output
+    assert "Service Health" in _strip_ansi(result.output)
+    assert "SearXNG" in _strip_ansi(result.output)
 
 
 def test_search_command_accepts_kbase_dir_for_only_cache_flow():
@@ -288,7 +288,7 @@ def test_search_command_accepts_kbase_dir_for_only_cache_flow():
         )
 
         assert result.exit_code == 0
-        assert "kbase Doc" in result.output
+        assert "kbase Doc" in _strip_ansi(result.output)
 
 
 def test_search_command_uses_iterative_defaults_from_config(monkeypatch):
@@ -432,7 +432,7 @@ def test_search_command_explicit_iterative_reports_probe_failure(monkeypatch):
     result = runner.invoke(app, ["search", "default iterative query", "--iterative", "--kbase", "chroma"])
 
     assert result.exit_code == 1
-    assert "iterative requires available kbase" in result.output
+    assert "iterative requires available kbase" in _strip_ansi(result.output)
 
 
 def test_search_command_invalid_config_reports_error(monkeypatch):
@@ -534,7 +534,7 @@ def test_query_command_searches_kbase_entries():
         )
 
         assert query_result.exit_code == 0
-        assert "Asyncio Notes" in query_result.output
+        assert "Asyncio Notes" in _strip_ansi(query_result.output)
 
 
 def test_kbase_reset_command_reinitializes_kbase(monkeypatch):
@@ -620,9 +620,9 @@ def test_stats_command_prints_unified_sections(monkeypatch):
     assert result.exit_code == 0
     assert FakeCache.created is True
     assert FakeKB.created is True
-    assert "Overview" in result.output
-    assert "Cache Stats" in result.output
-    assert "kbase stats" in result.output
+    assert "Overview" in _strip_ansi(result.output)
+    assert "Cache Stats" in _strip_ansi(result.output)
+    assert "kbase stats" in _strip_ansi(result.output)
 
 
 def test_cli_search_uses_compatibility_searchengine_export():
