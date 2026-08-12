@@ -185,6 +185,8 @@ class SearchEngine:
         """Convert URLs to Markdown and store in cache.
 
         Uses a thread pool for concurrent URL fetching to reduce latency.
+        Results are returned in the same order as the input, preserving
+        SearXNG ranking for deterministic output.
         """
         entries = []
         errors = []
@@ -209,6 +211,10 @@ class SearchEngine:
                         entries.append(entry)
                     if error:
                         errors.append(error)
+
+            # Restore original SearXNG result ordering
+            result_order = {r.url: i for i, r in enumerate(results)}
+            entries.sort(key=lambda e: result_order.get(e.url, 0))
 
         if errors:
             log_event(
