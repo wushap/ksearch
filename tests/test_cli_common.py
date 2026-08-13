@@ -1,10 +1,15 @@
 """Tests for shared CLI helpers."""
 
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import pytest
 
-from ksearch.cli_common import build_kbase, resolve_search_runtime_config
+from ksearch.cli_common import (
+    build_kbase,
+    build_stats_table,
+    kbase_results_to_entries,
+    resolve_search_runtime_config,
+)
 
 
 def test_build_kbase_passes_ollama_url_to_reranker():
@@ -126,3 +131,66 @@ def test_resolve_search_runtime_config_rejects_explicit_rerank_when_kbase_unavai
             },
             explicit_flags={"rerank"},
         )
+
+
+def test_kbase_results_to_entries_converts_search_results():
+    """Verify kbase search results are converted to ResultEntry with correct fields."""
+    result = Mock()
+    result.id = "chunk-1"
+    result.title = "Python Tutorial"
+    result.content = "A comprehensive guide to Python programming."
+    result.file_path = "/tmp/docs/python.md"
+    result.source = "web"
+    result.metadata = {"created_at": "2026-05-29"}
+
+    entries = kbase_results_to_entries([result])
+
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.url == "kbase://chunk-1"
+    assert entry.title == "Python Tutorial"
+    assert entry.file_path == "/tmp/docs/python.md"
+    assert entry.cached is True
+    assert entry.source == "kbase:web"
+
+
+def test_kbase_results_to_entries_falls_back_to_file_path_for_title():
+    """When title is empty, file_path should be used as the display title."""
+    result = Mock()
+    result.id = "chunk-2"
+    result.title = ""
+    result.content = "Some content."
+    result.file_path = "/tmp/docs/api.md"
+    result.source = None
+    result.metadata = None
+
+    entries = kbase_results_to_entries([result])
+
+    assert entries[0].title == "/tmp/docs/api.md"
+    assert entries[0].source == "kbase:local"
+
+
+def test_kbase_results_to_entries_truncates_long_content():
+    """Content longer than 500 chars should be truncated with ellipsis."""
+    result = Mock()
+    result.id = "chunk-3"
+    result.title = "Long Doc"
+    result.content = "x" * 600
+    result.file_path = "/tmp/long.md"
+    result.source = "wiki"
+    result.metadata = {}
+
+    entries = kbase_results_to_entries([result])
+
+    assert len(entries[0].content) < 600
+    assert entries[0].content.endswith("...")
+
+
+def test_build_stats_table_creates_rich_table():
+    """Verify build_stats_table returns a Rich Table with correct columns."""
+    from rich.table import Table
+
+    table = build_stats_table("Cache Stats", [("Entries", "42"), ("Size", "1.2 MB")])
+
+    assert isinstance(table, Table)
+    assert table.title == "Cache Stats"
