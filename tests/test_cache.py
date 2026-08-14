@@ -386,3 +386,40 @@ def test_cache_store_write_leaves_no_temp_files():
         assert not any(f.endswith(".tmp") for f in files), (
             f"temp files remain after write: {[f for f in files if f.endswith('.tmp')]}"
         )
+
+
+def test_normalize_engine_names_empty():
+    from ksearch.cache_layer.repository import normalize_engine_names
+
+    assert normalize_engine_names("") == ["unknown"]
+    assert normalize_engine_names("  ") == ["unknown"]
+    assert normalize_engine_names(None) == ["unknown"]
+
+
+def test_normalize_engine_names_single():
+    from ksearch.cache_layer.repository import normalize_engine_names
+
+    assert normalize_engine_names("google") == ["google"]
+    assert normalize_engine_names("  Google  ") == ["google"]
+
+
+def test_normalize_engine_names_comma_separated():
+    from ksearch.cache_layer.repository import normalize_engine_names
+
+    result = normalize_engine_names("google,duckduckgo,bing")
+    assert result == ["google", "duckduckgo", "bing"]
+
+
+def test_build_domain_from_url():
+    from ksearch.cache_layer.repository import CacheRepository
+
+    assert CacheRepository.build_domain("https://example.com/path") == "example.com"
+    assert CacheRepository.build_domain("https://sub.example.com/path") == "sub.example.com"
+    assert CacheRepository.build_domain("http://localhost:8080/api") == "localhost:8080"
+
+
+def test_build_domain_empty_url():
+    from ksearch.cache_layer.repository import CacheRepository
+
+    assert CacheRepository.build_domain("") == "unknown"
+    assert CacheRepository.build_domain("not-a-url") == "unknown"
