@@ -7,6 +7,7 @@ import pytest
 from ksearch.cli_common import (
     build_kbase,
     build_stats_table,
+    format_size,
     kbase_results_to_entries,
     resolve_search_runtime_config,
 )
@@ -194,3 +195,30 @@ def test_build_stats_table_creates_rich_table():
 
     assert isinstance(table, Table)
     assert table.title == "Cache Stats"
+
+
+def test_format_size_zero_bytes():
+    assert format_size(0) == "0 B"
+
+
+def test_format_size_bytes():
+    assert format_size(512) == "512 B"
+
+
+def test_format_size_exact_kb_boundary():
+    assert format_size(1024) == "1.0 KB"
+
+
+def test_format_size_mb_range():
+    result = format_size(5 * 1024 * 1024)
+    assert result == "5.0 MB"
+
+
+def test_format_size_gb_range():
+    result = format_size(2 * 1024 * 1024 * 1024)
+    assert result == "2.0 GB"
+
+
+def test_format_size_tb_range():
+    result = format_size(1 * 1024 * 1024 * 1024 * 1024)
+    assert result == "1.0 TB"
