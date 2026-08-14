@@ -109,12 +109,51 @@ def load_config(config_path: str = "~/.ksearch/config.json") -> dict:
         for legacy_key, current_key in LEGACY_KEY_ALIASES.items():
             if legacy_key in file_config and current_key not in file_config:
                 file_config[current_key] = file_config[legacy_key]
+        validate_config(file_config, config_path)
         return file_config
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid JSON in config file {config_path}: {exc.msg} "
             f"(line {exc.lineno}, column {exc.colno})"
         ) from exc
+
+
+# Required fields and their expected types for config validation
+_CONFIG_SCHEMA: dict[str, type | tuple[type, ...]] = {
+    "searxng_url": str,
+    "max_results": int,
+    "timeout": int,
+    "format": str,
+    "kbase_mode": str,
+    "embedding_mode": str,
+    "embedding_model": str,
+    "embedding_dimension": int,
+    "ollama_url": str,
+}
+
+
+def validate_config(config: dict, source: str = "config") -> None:
+    """Validate config dict against schema. Raises ValueError with clear message.
+
+    Only validates fields present in the config. Missing fields are not
+    an error because partial configs get merged with defaults later.
+    """
+    errors = []
+
+    for key, expected_type in _CONFIG_SCHEMA.items():
+        if key not in config:
+            continue
+        value = config[key]
+        if value is not None and not isinstance(value, expected_type):
+            errors.append(
+                f"  - field '{key}' has wrong type: expected {expected_type.__name__}, "
+                f"got {type(value).__name__} (value: {value!r})"
+            )
+
+    if errors:
+        raise ValueError(
+            f"Invalid configuration in {source}:\n" + "\n".join(errors)
+        )
 
 
 def merge_config(cli_args: dict, file_config: dict, defaults: dict) -> dict:

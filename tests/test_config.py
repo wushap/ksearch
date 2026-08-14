@@ -200,3 +200,52 @@ def test_root_config_example_matches_default_config():
         example_config = json.load(f)
 
     assert example_config == DEFAULT_CONFIG
+
+
+def test_validate_config_missing_field_not_error():
+    """Partial configs are valid - missing fields get merged with defaults later."""
+    from ksearch.configuration import validate_config
+
+    partial_config = {"searxng_url": "http://localhost:48888"}
+    validate_config(partial_config, "test")  # should not raise
+
+
+def test_validate_config_wrong_type():
+    from ksearch.configuration import validate_config
+
+    bad_config = {
+        "searxng_url": "http://localhost:48888",
+        "max_results": "ten",  # should be int
+        "timeout": 30,
+        "format": "markdown",
+        "kbase_mode": "chroma",
+        "embedding_mode": "ollama",
+        "embedding_model": "nomic-embed-text",
+        "embedding_dimension": 768,
+        "ollama_url": "http://localhost:11434",
+    }
+    with pytest.raises(ValueError, match="field 'max_results' has wrong type"):
+        validate_config(bad_config, "test")
+
+
+def test_validate_config_multiple_errors():
+    from ksearch.configuration import validate_config
+
+    bad_config = {"searxng_url": 123, "max_results": "ten", "timeout": "slow"}
+    with pytest.raises(ValueError, match="Invalid configuration in test"):
+        validate_config(bad_config, "test")
+
+
+def test_validate_config_valid_passes():
+    from ksearch.configuration import validate_config
+
+    # DEFAULT_CONFIG should pass validation
+    validate_config(DEFAULT_CONFIG, "test")
+
+
+def test_load_config_validates_type_errors(tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"max_results": "not_a_number"}))
+
+    with pytest.raises(ValueError, match="field 'max_results' has wrong type"):
+        load_config(str(config_path))
