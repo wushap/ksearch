@@ -15,6 +15,29 @@ from ksearch.web.url_policy import SKIP_URL_PATTERNS, should_skip_url
 # Default concurrency for URL fetching/conversion
 _DEFAULT_MAX_WORKERS = 4
 
+# Content fingerprint length for near-duplicate detection
+_CONTENT_FINGERPRINT_LEN = 200
+
+
+def _dedupe_by_content(results: list[SearchResult]) -> list[SearchResult]:
+    """Remove near-duplicate results based on content fingerprint.
+
+    Results with identical first N characters of content are considered
+    duplicates. Keeps the first occurrence (typically highest ranked).
+    """
+    seen_fingerprints: set[str] = set()
+    deduped = []
+    for result in results:
+        fingerprint = result.content[:_CONTENT_FINGERPRINT_LEN].lower().strip()
+        if not fingerprint:
+            deduped.append(result)
+            continue
+        if fingerprint in seen_fingerprints:
+            continue
+        seen_fingerprints.add(fingerprint)
+        deduped.append(result)
+    return deduped
+
 
 class SearchEngine:
     """Orchestrates search flow: parse -> cache -> network -> convert -> store."""
@@ -133,20 +156,22 @@ class SearchEngine:
             new_results = [r for r in network_results if r.url not in cached_urls]
             if new_results:
                 filtered_results = [r for r in new_results if not should_skip_url(r.url)]
+                content_deduped = _dedupe_by_content(filtered_results)
                 log_event(
                     "ksearch.search",
                     "network_search_results",
                     {
                         "keyword": searxng_query,
                         "raw_count": len(network_results),
-                        "deduped_count": len(new_results),
+                        "url_deduped_count": len(new_results),
                         "skipped_count": len(new_results) - len(filtered_results),
-                        "candidate_count": len(filtered_results),
+                        "content_deduped_count": len(content_deduped),
+                        "candidate_count": len(content_deduped),
                     },
                 )
-                if filtered_results:
+                if content_deduped:
                     converted_entries = self._convert_and_store(
-                        filtered_results,
+                        content_deduped,
                         keyword,
                         timeout=options.get("timeout", 30),
                     )

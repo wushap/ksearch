@@ -120,3 +120,24 @@ def test_searxng_client_logs_request_and_response_events(tmp_path, monkeypatch):
 
     assert "request_start" in event_names
     assert "response_received" in event_names
+
+
+def test_searxng_client_deduplicates_urls():
+    """SearXNG may return the same URL from multiple engines. Client should dedup."""
+    mock_response = Mock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "results": [
+            {"url": "https://example.com/a", "title": "A", "content": "Same content", "engine": "google", "publishedDate": None},
+            {"url": "https://example.com/a", "title": "A", "content": "Same content", "engine": "bing", "publishedDate": None},
+            {"url": "https://example.com/b", "title": "B", "content": "Different", "engine": "duckduckgo", "publishedDate": None},
+        ]
+    }
+
+    with patch("requests.get", return_value=mock_response):
+        client = SearXNGClient("http://localhost:48888")
+        results = client.search("test", max_results=10)
+
+        assert len(results) == 2
+        assert results[0].url == "https://example.com/a"
+        assert results[1].url == "https://example.com/b"

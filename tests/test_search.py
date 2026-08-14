@@ -334,3 +334,28 @@ def test_convert_and_store_logs_conversion_errors(tmp_path, monkeypatch):
     # Only the successful entry should be returned
     assert len(entries) == 1
     assert entries[0].url == "https://example.com/ok"
+
+
+def test_dedupe_by_content_removes_near_duplicates():
+    """Results with identical content fingerprints should be deduplicated."""
+    from ksearch.searching.service import _dedupe_by_content
+
+    r1 = SearchResult(url="https://a.com", title="A", content="Same content here for testing dedup logic", engine="g", published_date="")
+    r2 = SearchResult(url="https://b.com", title="B", content="Same content here for testing dedup logic", engine="g", published_date="")
+    r3 = SearchResult(url="https://c.com", title="C", content="Completely different content about other topics", engine="g", published_date="")
+
+    result = _dedupe_by_content([r1, r2, r3])
+    assert len(result) == 2
+    assert result[0].url == "https://a.com"
+    assert result[1].url == "https://c.com"
+
+
+def test_dedupe_by_content_keeps_empty_content():
+    """Results with empty content should not be deduplicated."""
+    from ksearch.searching.service import _dedupe_by_content
+
+    r1 = SearchResult(url="https://a.com", title="A", content="", engine="g", published_date="")
+    r2 = SearchResult(url="https://b.com", title="B", content="", engine="g", published_date="")
+
+    result = _dedupe_by_content([r1, r2])
+    assert len(result) == 2

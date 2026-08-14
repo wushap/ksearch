@@ -54,8 +54,16 @@ class SearXNGClient:
             )
             raise
         results = []
+        seen_urls: set[str] = set()
+        raw_count = 0
 
-        for item in data.get("results", [])[:max_results]:
+        for item in data.get("results", []):
+            raw_count += 1
+            item_url = item.get("url", "")
+            if item_url in seen_urls:
+                continue
+            seen_urls.add(item_url)
+
             engines = item.get("engines")
             if engines and isinstance(engines, list):
                 engine = ", ".join(engines)
@@ -70,7 +78,7 @@ class SearXNGClient:
 
             results.append(
                 SearchResult(
-                    url=item.get("url", ""),
+                    url=item_url,
                     title=item.get("title", ""),
                     content=item.get("content", ""),
                     engine=engine,
@@ -78,14 +86,18 @@ class SearXNGClient:
                 )
             )
 
+            if len(results) >= max_results:
+                break
+
         log_event(
             "ksearch.web.search_client",
             "response_received",
             {
                 "query": query,
                 "status_code": response.status_code,
-                "raw_count": len(data.get("results", [])),
+                "raw_count": raw_count,
                 "result_count": len(results),
+                "deduped_count": raw_count - len(results),
             },
         )
         return results
