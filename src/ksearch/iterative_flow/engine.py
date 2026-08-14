@@ -1,7 +1,10 @@
 """Iterative kbase-first search orchestration."""
 
 import logging
+import re
 import time
+from urllib.parse import urlparse
+
 import requests
 
 from ksearch.cache_layer import CacheManager
@@ -342,9 +345,6 @@ class IterativeSearchEngine:
 
     @staticmethod
     def _raw_snapshot_slug(value: str) -> str:
-        import re
-        from urllib.parse import urlparse
-
         parsed = urlparse(value)
         text = parsed.netloc + " " + parsed.path if parsed.netloc else value
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower()).strip("-")
