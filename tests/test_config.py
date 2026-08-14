@@ -224,7 +224,7 @@ def test_validate_config_wrong_type():
         "embedding_dimension": 768,
         "ollama_url": "http://localhost:11434",
     }
-    with pytest.raises(ValueError, match="field 'max_results' has wrong type"):
+    with pytest.raises(ValueError, match="config\\['max_results'\\] has wrong type"):
         validate_config(bad_config, "test")
 
 
@@ -247,5 +247,5 @@ def test_load_config_validates_type_errors(tmp_path):
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps({"max_results": "not_a_number"}))
 
-    with pytest.raises(ValueError, match="field 'max_results' has wrong type"):
+    with pytest.raises(ValueError, match="config\\['max_results'\\] has wrong type"):
         load_config(str(config_path))

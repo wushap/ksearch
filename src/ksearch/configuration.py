@@ -121,20 +121,91 @@ def load_config(config_path: str = "~/.ksearch/config.json") -> dict:
 # Required fields and their expected types for config validation
 _CONFIG_SCHEMA: dict[str, type | tuple[type, ...]] = {
     "searxng_url": str,
+    "store_root": str,
+    "store_dir": str,
+    "index_db": str,
     "max_results": int,
     "timeout": int,
     "format": str,
+    "time_range": str,
+    "no_cache": bool,
+    "only_cache": bool,
+    "only_kbase": bool,
+    "verbose": bool,
     "kbase_mode": str,
+    "kbase_dir": str,
+    "kbase_top_k": int,
+    "qdrant_url": str,
     "embedding_mode": str,
     "embedding_model": str,
     "embedding_dimension": int,
     "ollama_url": str,
+    "allow_embedding_fallback": bool,
+    "iterative_enabled": bool,
+    "max_iterations": int,
+    "max_time_seconds": int,
+    "fact_threshold": (int, float),
+    "exploration_threshold": (int, float),
+    "scoring_weights": dict,
+    "hybrid_search": bool,
+    "rerank_enabled": bool,
+    "rerank_model": str,
+    "bm25_top_k": int,
+    "vector_top_k": int,
+    "rrf_k": int,
+    "max_graph_hops": int,
+    "allow_web_expansion": bool,
+    "compile_web_results": bool,
+    "wiki_retrieval_weights": dict,
+    "optimization_enabled": bool,
+    "optimization_model": str,
+    "optimization_api_format": str,
+    "optimization_url": (str, type(None)),
+    "optimization_max_iterations": int,
+    "optimization_confidence_threshold": (int, float),
+    "optimization_max_time_seconds": int,
+    "optimization_temperature": (int, float),
+    "eval_thresholds": dict,
+    "kbase_clean_enabled": bool,
+    "kbase_clean_model": (str, type(None)),
+    "kbase_clean_url": (str, type(None)),
+    "kbase_clean_api_format": (str, type(None)),
+}
+
+# Fields that must be valid HTTP(S) URLs when present and non-null
+_URL_FIELDS = {
+    "searxng_url",
+    "ollama_url",
+    "qdrant_url",
+    "optimization_url",
+    "kbase_clean_url",
+}
+
+# Fields that reference directory paths (parent must exist or be creatable)
+_DIR_FIELDS = {
+    "store_root",
+    "store_dir",
+    "kbase_dir",
+}
+
+# Fields that reference file paths (parent directory must exist)
+_FILE_FIELDS = {
+    "index_db",
+}
+
+# Allowed values for enum-like fields
+_ALLOWED_VALUES = {
+    "format": {"table", "json", "yaml", "markdown", "path"},
+    "kbase_mode": {"chroma", "qdrant", "none"},
+    "embedding_mode": {"ollama", "sentence-transformers"},
+    "optimization_api_format": {"ollama", "openai"},
 }
 
 
 def validate_config(config: dict, source: str = "config") -> None:
     """Validate config dict against schema. Raises ValueError with clear message.
 
+    Checks types, URL formats, port ranges, path validity, and enum values.
     Only validates fields present in the config. Missing fields are not
     an error because partial configs get merged with defaults later.
     """
@@ -146,14 +217,124 @@ def validate_config(config: dict, source: str = "config") -> None:
         value = config[key]
         if value is not None and not isinstance(value, expected_type):
             errors.append(
-                f"  - field '{key}' has wrong type: expected {expected_type.__name__}, "
-                f"got {type(value).__name__} (value: {value!r})"
+                f"  - config['{key}'] has wrong type: expected {_type_name(expected_type)}, "
+                f"got {type(value).__name__} (value: {value!r})\n"
+                f"    Fix: set '{key}' to a {_type_name(expected_type)} value"
+            )
+
+    # URL format validation
+    for key in _URL_FIELDS:
+        if key not in config or config[key] is None:
+            continue
+        value = config[key]
+        if not isinstance(value, str):
+            continue  # already caught by type check
+        parsed = _validate_url(value)
+        if parsed is None:
+            errors.append(
+                f"  - config['{key}'] is not a valid URL: {value!r}\n"
+                f"    Fix: use a full URL with scheme, e.g. 'http://localhost:8080'"
+            )
+        else:
+            # Port range validation — extract port from netloc directly
+            # because parsed.port raises ValueError for out-of-range ports.
+            port = _extract_port(parsed.netloc)
+            if port is not None and not (1 <= port <= 65535):
+                errors.append(
+                    f"  - config['{key}'] has invalid port {port}: {value!r}\n"
+                    f"    Fix: port must be between 1 and 65535"
+                )
+
+    # Path existence validation (directory fields)
+    for key in _DIR_FIELDS:
+        if key not in config or config[key] is None:
+            continue
+        value = config[key]
+        if not isinstance(value, str):
+            continue
+        expanded = expand_path(value)
+        parent = os.path.dirname(expanded)
+        if parent and not os.path.isdir(parent):
+            errors.append(
+                f"  - config['{key}'] parent directory does not exist: {expanded!r}\n"
+                f"    Fix: create the directory with 'mkdir -p {expanded}'"
+            )
+
+    # Path existence validation (file fields)
+    for key in _FILE_FIELDS:
+        if key not in config or config[key] is None:
+            continue
+        value = config[key]
+        if not isinstance(value, str):
+            continue
+        expanded = expand_path(value)
+        parent = os.path.dirname(expanded)
+        if parent and not os.path.isdir(parent):
+            errors.append(
+                f"  - config['{key}'] parent directory does not exist: {expanded!r}\n"
+                f"    Fix: create the directory with 'mkdir -p {parent}'"
+            )
+
+    # Enum-like value validation
+    for key, allowed in _ALLOWED_VALUES.items():
+        if key not in config or config[key] is None:
+            continue
+        value = config[key]
+        if value not in allowed:
+            errors.append(
+                f"  - config['{key}'] has invalid value: {value!r}\n"
+                f"    Fix: must be one of {sorted(allowed)}"
             )
 
     if errors:
         raise ValueError(
             f"Invalid configuration in {source}:\n" + "\n".join(errors)
         )
+
+
+def _type_name(tp: type | tuple[type, ...]) -> str:
+    """Human-readable type name for error messages."""
+    if isinstance(tp, tuple):
+        names = [t.__name__ for t in tp if t is not type(None)]
+        none_flag = type(None) in tp
+        parts = "/".join(names)
+        if none_flag:
+            parts += "/None"
+        return parts
+    return tp.__name__
+
+
+def _validate_url(url: str):
+    """Parse and validate URL. Returns parsed result or None if invalid."""
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(url)
+        _ = parsed.hostname
+    except (ValueError, Exception):
+        return None
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    if parsed.scheme not in ("http", "https"):
+        return None
+    return parsed
+
+
+def _extract_port(netloc: str):
+    """Extract port number from netloc string, or None if no port present.
+
+    Uses direct string parsing instead of parsed.port to avoid
+    urllib's ValueError on out-of-range ports.
+    """
+    # netloc is like "host", "host:port", "user:***@host:port"
+    host_part = netloc.rsplit("@", 1)[-1]  # strip userinfo
+    if ":" not in host_part:
+        return None
+    port_str = host_part.rsplit(":", 1)[-1]
+    try:
+        return int(port_str)
+    except ValueError:
+        return None
 
 
 def merge_config(cli_args: dict, file_config: dict, defaults: dict) -> dict:
