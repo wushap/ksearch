@@ -1,6 +1,7 @@
 """kbase subcommand registration for ksearch CLI."""
 
 import json
+import logging
 import os
 from typing import Optional
 
@@ -9,7 +10,8 @@ from rich.panel import Panel
 from rich.table import Table
 
 from ksearch.content_optimization import OllamaChatClient
-from ksearch.cli_common import _build_reranker, console
+from ksearch.cli_common import _build_reranker, console, format_kbase_results, format_stats
+from ksearch.cli_common import VALID_FORMATS
 from ksearch.configuration import DEFAULT_CONFIG, expand_path, load_config, merge_config
 from ksearch.debug_logging import (
     log_command_failure,
@@ -18,6 +20,11 @@ from ksearch.debug_logging import (
 )
 from ksearch.knowledge.base import KnowledgeBase
 from ksearch.knowledge.cleaning import KnowledgeContentCleaner
+
+logger = logging.getLogger(__name__)
+import logging
+import requests
+
 from ksearch.cli.wiki import run_wiki_lint_command
 
 
@@ -205,8 +212,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
             )
         except typer.Exit:
             raise
+        except OSError as exc:
+            console.print(f"[red]File error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.ingest",
+                error=exc,
+                summary={"subcommand": "ingest", "path": path},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase ingest")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.ingest",
                 error=exc,
@@ -220,6 +236,7 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
         query: str = typer.Argument(..., help="Search query"),
         top_k: int = typer.Option(5, "--top-k", "-k", help="Number of results"),
         source: str = typer.Option(None, "--source", "-s", help="Filter by source"),
+        output_format: str = typer.Option(None, "--format", "-f", help="Output format: table, json, yaml, markdown"),
         kbase_mode: str = typer.Option(None, "--mode", "-m", help="kbase mode: chroma or qdrant"),
         kbase_dir: str = typer.Option(None, "--kbase-dir", help="kbase directory"),
         qdrant_url: str = typer.Option(None, "--qdrant-url", help="Qdrant URL"),
@@ -295,8 +312,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                     "result_count": len(results),
                 },
             )
+        except OSError as exc:
+            console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.query",
+                error=exc,
+                summary={"subcommand": "query", "query": query},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase query")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.query",
                 error=exc,
@@ -349,8 +375,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.list",
                 summary={"subcommand": "list", "total_entries": count, "source_count": len(sources)},
             )
+        except OSError as exc:
+            console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.list",
+                error=exc,
+                summary={"subcommand": "list"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase list")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.list",
                 error=exc,
@@ -398,11 +433,23 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.reindex",
                 summary={"subcommand": "reindex", **result},
             )
-        except Exception as exc:
+        except OSError as exc:
             if json_output:
                 typer.echo(json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True))
             else:
-                console.print(f"[red]Error: {exc}[/red]")
+                console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.reindex",
+                error=exc,
+                summary={"subcommand": "reindex"},
+            )
+            raise typer.Exit(1)
+        except Exception as exc:
+            logger.exception("Unexpected error in kbase reindex")
+            if json_output:
+                typer.echo(json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True))
+            else:
+                console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.reindex",
                 error=exc,
@@ -456,8 +503,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.clear",
                 summary={"subcommand": "clear"},
             )
+        except OSError as exc:
+            console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.clear",
+                error=exc,
+                summary={"subcommand": "clear"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase clear")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.clear",
                 error=exc,
@@ -502,8 +558,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.delete",
                 summary={"subcommand": "delete", "file_path": file_path},
             )
+        except OSError as exc:
+            console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.delete",
+                error=exc,
+                summary={"subcommand": "delete", "file_path": file_path},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase delete")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.delete",
                 error=exc,
@@ -557,8 +622,17 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.reset",
                 summary={"subcommand": "reset"},
             )
+        except OSError as exc:
+            console.print(f"[red]Storage error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.reset",
+                error=exc,
+                summary={"subcommand": "reset"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
+            logger.exception("Unexpected error in kbase reset")
+            console.print(f"[red]Unexpected error: {exc}[/red]")
             log_command_failure(
                 "ksearch.cli.kbase.reset",
                 error=exc,
