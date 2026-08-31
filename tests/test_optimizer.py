@@ -107,9 +107,10 @@ class TestContentOptimizer:
         optimizer = self._make_optimizer([])
         results = [_make_result("content A"), _make_result("content B", title="B")]
 
-        aggregated = optimizer._aggregate_content(results)
+        aggregated, source_map = optimizer._aggregate_content(results)
         assert "content A" in aggregated
         assert "content B" in aggregated
+        assert source_map == {1: "http://example.com"}
 
     def test_optimize_logs_iteration_events(self):
         optimizer = self._make_optimizer([

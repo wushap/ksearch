@@ -62,7 +62,7 @@ class ContentOptimizer:
             "optimization_start",
             {"query": query, "initial_result_count": len(results)},
         )
-        aggregated = self._aggregate_content(results)
+        aggregated, source_map = self._aggregate_content(results)
         refinement_history = []
         assessment = QualityAssessment(
             action="COMPLETE", confidence=0.0, gaps=[], refinement_query="",
@@ -109,9 +109,9 @@ class ContentOptimizer:
             refinement_query = assessment.refinement_query or query
             new_results = search_fn(refinement_query)
             results.extend(new_results)
-            aggregated = self._aggregate_content(results)
+            aggregated, source_map = self._aggregate_content(results)
 
-        final_content = self._synthesize(query, aggregated)
+        final_content = self._synthesize(query, aggregated, source_map)
         log_event(
             "ksearch.content_optimization.optimizer",
             "optimization_complete",
@@ -181,7 +181,7 @@ class ContentOptimizer:
                 )
                 break
 
-        final_content = self._synthesize(query, content[:MAX_CONTENT_CHARS])
+        final_content = self._synthesize(query, content[:MAX_CONTENT_CHARS], source_map={})
         log_event(
             "ksearch.content_optimization.optimizer",
             "optimization_complete",
@@ -200,12 +200,21 @@ class ContentOptimizer:
             refinement_history=refinement_history,
         )
 
-    def _aggregate_content(self, results: list[ResultEntry]) -> str:
-        """Combine result contents into evaluation-ready text, respecting char limits."""
+    def _aggregate_content(self, results: list[ResultEntry]) -> tuple[str, dict[int, str]]:
+        """Combine result contents into evaluation-ready text with source URL mapping.
+
+        Returns (aggregated_text, source_map) where source_map maps [N] -> URL.
+        """
         parts = []
+        source_map: dict[int, str] = {}
+        source_index = 0
         total = 0
         for entry in results:
-            text = f"## {entry.title}\n{entry.content}\n"
+            if entry.url and entry.url not in source_map.values():
+                source_index += 1
+                source_map[source_index] = entry.url
+            marker = f"[{source_index}]" if source_index else ""
+            text = f"## {entry.title} {marker}\n{entry.content}\n"
             if total + len(text) > MAX_CONTENT_CHARS:
                 remaining = MAX_CONTENT_CHARS - total
                 if remaining > 100:
@@ -213,18 +222,25 @@ class ContentOptimizer:
                 break
             parts.append(text)
             total += len(text)
-        return "\n".join(parts)
+        return "\n".join(parts), source_map
 
-    def _synthesize(self, query: str, content: str) -> str:
-        """Use LLM to synthesize optimized content from aggregated results."""
-        system, user = format_synthesis_prompt(query, content)
+    def _synthesize(self, query: str, content: str, source_map: dict[int, str]) -> str:
+        """Use LLM to synthesize optimized content from aggregated results.
+
+        The *source_map* is forwarded to the synthesis prompt so the LLM can
+        output inline ``[N]`` citation markers.  After the LLM responds, any
+        referenced ``[N]`` tokens that appear in the output are collected and
+        appended as a ``## References`` block.
+        """
+        system, user = format_synthesis_prompt(query, content, source_map)
         try:
-            return self.client.chat(
+            raw = self.client.chat(
                 [{"role": "system", "content": system}, {"role": "user", "content": user}],
             )
         except Exception as exc:
             logger.warning("Synthesis failed: %s", exc)
             return content
+        return _append_references(raw, source_map)
 
 
 def format_structured_report(
@@ -415,3 +431,24 @@ __all__ = [
     "format_structured_report",
     "save_structured_report",
 ]
+
+
+def _append_references(raw: str, source_map: dict[int, str]) -> str:
+    """Extract ``[N]`` citation markers from *raw* LLM output and append a
+    ``## References`` block mapping each used index to its source URL.
+
+    Only markers whose index exists in *source_map* are collected.
+    If no valid markers are found the text is returned unchanged.
+    """
+    if not source_map:
+        return raw
+    used = sorted(
+        {int(m) for m in re.findall(r"\[(\d+)\]", raw)} & source_map.keys()
+    )
+    if not used:
+        return raw
+    ref_lines = ["", "## References", ""]
+    for idx in used:
+        ref_lines.append(f"[{idx}]: {source_map[idx]}")
+    ref_lines.append("")
+    return raw.rstrip() + "\n" + "\n".join(ref_lines)

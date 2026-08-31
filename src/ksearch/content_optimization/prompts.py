@@ -43,16 +43,39 @@ def format_refine_prompt(query: str, gaps: list[str]) -> tuple[str, str]:
     return system, user
 
 
-def format_synthesis_prompt(query: str, content: str) -> tuple[str, str]:
-    """Return (system_prompt, user_prompt) for content synthesis."""
+def format_synthesis_prompt(
+    query: str,
+    content: str,
+    source_map: dict[int, str] | None = None,
+) -> tuple[str, str]:
+    """Return (system_prompt, user_prompt) for content synthesis.
+
+    When *source_map* is provided, the prompt instructs the LLM to output
+    inline citation markers ``[N]`` that reference the numbered sources.
+    """
     system = (
         "You are a content synthesizer. Combine research results into a clear, "
         "well-structured summary. Remove redundancy, fix contradictions, "
         "and highlight key findings. Output clean markdown."
     )
+    citation_block = ""
+    if source_map:
+        source_lines = []
+        for idx in sorted(source_map):
+            source_lines.append(f"[{idx}]: {source_map[idx]}")
+        citation_block = (
+            "\n\n## Source List (for citation mapping)\n\n"
+            + "\n".join(source_lines)
+            + "\n\n"
+            "IMPORTANT: When you reference information from the sources above, "
+            "use the inline citation marker [N] (matching the source numbers) "
+            "immediately after the relevant statement. For example: "
+            "'Python is widely used for web development [1][2].'"
+        )
     user = (
         f'Synthesize the following research results for the query: "{query}"\n\n'
-        f"Raw Results:\n{content}\n\n"
+        f"Raw Results:\n{content}\n"
+        f"{citation_block}\n\n"
         "Produce a concise, well-organized summary in markdown format."
     )
     return system, user
