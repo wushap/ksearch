@@ -19,6 +19,22 @@ class CacheManager:
         self.store = CacheStore(store_dir)
         self.repository = CacheRepository(db_path)
 
+    def close(self) -> None:
+        """Close the underlying database connection."""
+        self.repository.close()
+
+    def __enter__(self) -> "CacheManager":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass  # suppress errors during interpreter shutdown
+
     def save(
         self,
         url: str,
@@ -29,15 +45,23 @@ class CacheManager:
         """Save content to file and index in SQLite."""
         file_hash = hash_url(url)
         file_path = self.store.write(url, content)
-        cached_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        self.repository.upsert(
-            url=url,
-            file_hash=file_hash,
-            file_path=file_path,
-            keyword=keyword,
-            cached_date=cached_date,
-            metadata=metadata,
-        )
+        try:
+            cached_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            self.repository.upsert(
+                url=url,
+                file_hash=file_hash,
+                file_path=file_path,
+                keyword=keyword,
+                cached_date=cached_date,
+                metadata=metadata,
+            )
+        except Exception:
+            # Roll back the file write to avoid orphaned cache files
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
+            raise
         log_event(
             "ksearch.cache",
             "cache_save",

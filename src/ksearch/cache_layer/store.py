@@ -27,12 +27,18 @@ class CacheStore:
         Uses atomic write-to-temp-then-rename to avoid partial files on crash.
         """
         file_path = self.path_for(url)
-        tmp_path = tempfile.NamedTemporaryFile(dir=self.store_dir, delete=False).name
+        fd, tmp_path = tempfile.mkstemp(dir=self.store_dir)
         try:
-            with open(tmp_path, "w") as f:
+            with os.fdopen(fd, "w") as f:
                 f.write(content)
             os.replace(tmp_path, file_path)
         except BaseException:
+            # fd is either closed by the `with` block (fdopen succeeded)
+            # or still open if fdopen itself failed. Close if the latter.
+            try:
+                os.close(fd)
+            except OSError:
+                pass  # already closed by the with-block
             try:
                 os.remove(tmp_path)
             except OSError:

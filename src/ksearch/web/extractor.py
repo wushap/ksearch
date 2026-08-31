@@ -21,13 +21,30 @@ class WebContentConverter:
         self.timeout = timeout
         self.url_timeout = min(timeout, 10)
         self._md = MarkItDown()
-        self._headers = {
+        self._session = requests.Session()
+        self._session.headers.update({
             "User-Agent": (
                 "Mozilla/5.0 (X11; Linux x86_64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/124.0 Safari/537.36"
-            )
-        }
+            ),
+        })
+
+    def close(self) -> None:
+        """Close the underlying HTTP session."""
+        self._session.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def __enter__(self) -> "WebContentConverter":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
 
     def _extract_main_content(self, html: str, url: str) -> str:
         """Extract the primary article body from HTML text when possible."""
@@ -110,7 +127,7 @@ class WebContentConverter:
     def convert_url(self, url: str) -> str:
         """Convert URL content to Markdown and clean noise."""
         try:
-            response = requests.get(url, headers=self._headers, timeout=self.url_timeout)
+            response = self._session.get(url, timeout=self.url_timeout)
             response.raise_for_status()
         except Exception as exc:
             log_event(

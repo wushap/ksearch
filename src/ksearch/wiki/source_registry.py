@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,17 +82,54 @@ class SourceRecord:
         }
 
 
+def _retry_on_busy(fn, *args, retries: int = 3, delay: float = 0.1, conn=None):
+    """Execute a function that may raise sqlite3.OperationalError due to
+    database lock contention, retrying with exponential backoff.
+
+    When *conn* is provided and a commit fails, the pending transaction is
+    rolled back before retrying to avoid accumulating duplicate statements.
+    """
+    for attempt in range(retries):
+        try:
+            return fn(*args)
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == retries - 1:
+                raise
+            if conn is not None:
+                conn.rollback()
+            time.sleep(delay * (2 ** attempt))
+    return None  # unreachable
+
+
 class SourceRegistry:
     """Register immutable raw sources and their compile status."""
 
     def __init__(self, resolver: StorageResolver, db_path: str | Path | None = None):
         self.resolver = resolver
         self.db_path = Path(db_path) if db_path is not None else resolver.source_registry_db()
+        self._initialized = False
+        self._lock = threading.Lock()
+
+    def __enter__(self) -> SourceRegistry:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Release any cached resources (no persistent connection, but interface parity)."""
+        self._initialized = False
 
     def initialize(self) -> None:
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as conn:
-            self._ensure_schema(conn)
+        if self._initialized:
+            return
+        with self._lock:
+            if self._initialized:
+                return
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._connect() as conn:
+                self._ensure_schema(conn)
+            self._initialized = True
 
     def register_source(
         self,
@@ -131,7 +171,6 @@ class SourceRegistry:
                         source_id,
                     ),
                 )
-                conn.commit()
                 updated = self._get_source(conn, source_id)
                 if updated is None:
                     raise RuntimeError(f"Registered source disappeared: {source_id}")
@@ -161,7 +200,6 @@ class SourceRegistry:
                     None,
                 ),
             )
-            conn.commit()
             created = self._get_source(conn, source_id)
             if created is None:
                 raise RuntimeError(f"Registered source was not persisted: {source_id}")
@@ -239,10 +277,39 @@ class SourceRegistry:
             raise KeyError(source_id)
         self._assert_raw_file_unchanged(record)
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+    @staticmethod
+    def _configure_conn(conn: sqlite3.Connection) -> None:
+        """Apply WAL mode, synchronous=NORMAL and busy timeout to a connection."""
         conn.row_factory = sqlite3.Row
-        return conn
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+
+    @contextmanager
+    def _connect(self):
+        """Context manager that opens a connection and closes it on exit.
+
+        Unlike bare ``sqlite3.Connection`` which only handles
+        commit/rollback, this ensures the connection is properly closed
+        to avoid resource leaks.  Retries commit on transient
+        "database is locked" errors with exponential backoff.
+        """
+        conn = sqlite3.connect(self.db_path)
+        self._configure_conn(conn)
+        try:
+            yield conn
+            _retry_on_busy(conn.commit)
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def _ensure_schema(self, conn: sqlite3.Connection) -> None:
         conn.execute(
@@ -266,7 +333,6 @@ class SourceRegistry:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sources_content_hash ON sources(content_hash)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sources_origin_url ON sources(origin_url)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sources_ingest_status ON sources(ingest_status)")
-        conn.commit()
 
     def _get_source(self, conn: sqlite3.Connection, source_id: str) -> SourceRecord | None:
         row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
@@ -317,7 +383,6 @@ class SourceRegistry:
                     source_id,
                 ),
             )
-            conn.commit()
             updated = self._get_source(conn, source_id)
             if updated is None:
                 raise RuntimeError(f"Updated source disappeared: {source_id}")
