@@ -28,17 +28,17 @@ def test_format_markdown_with_cached_results():
 
     output = format_markdown(entries, "test keyword")
 
-    assert "# 搜索结果: \"test keyword\"" in output
+    assert '# Search Results: "test keyword"' in output
     assert "[cached] Cached Article" in output
     assert "New Article" in output
-    assert "总计: 2条结果" in output
+    assert "Total: 2 results" in output
 
 
 def test_format_markdown_empty_results():
     output = format_markdown([], "nonexistent")
 
-    assert "# 搜索结果: \"nonexistent\"" in output
-    assert "无结果" in output
+    assert '# Search Results: "nonexistent"' in output
+    assert "No results" in output
 
 
 def test_format_paths():
@@ -100,7 +100,7 @@ def test_format_markdown_with_iterative_web_result_uses_network_section():
 
     output = format_markdown(entries, "iterative example")
 
-    assert "## 缓存结果 (1条)" in output
-    assert "## 网络搜索结果 (1条)" in output
+    assert "## Cached Results (1)" in output
+    assert "## Web Results (1)" in output
     assert "Expanded Web Article" in output
     assert "/store/example.md" in output

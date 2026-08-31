@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ksearch Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --card: #1a1d27;
+    --border: #2a2d3a;
+    --text: #e1e4ed;
+    --muted: #8b8fa3;
+    --accent: #6c8cff;
+    --green: #4ade80;
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --radius: 10px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+  header { background:var(--card); border-bottom:1px solid var(--border); padding:16px 24px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:1.3rem; font-weight:600; }
+  header h1 span { color:var(--accent); }
+  .refresh-btn { background:var(--accent); color:#fff; border:none; padding:8px 16px; border-radius:var(--radius); cursor:pointer; font-size:0.85rem; }
+  .refresh-btn:hover { opacity:0.85; }
+
+  .container { max-width:1200px; margin:0 auto; padding:24px; }
+
+  /* Section titles */
+  .section-title { font-size:1rem; font-weight:600; margin:24px 0 12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; }
+
+  /* Cards grid */
+  .grid { display:grid; gap:16px; }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+
+  .card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:20px; }
+  .card h3 { font-size:0.85rem; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.04em; }
+  .card .value { font-size:1.8rem; font-weight:700; }
+  .card .detail { font-size:0.8rem; color:var(--muted); margin-top:4px; }
+
+  /* Status dots */
+  .status-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .dot.ok { background:var(--green); }
+  .dot.err { background:var(--red); }
+  .status-name { font-weight:600; min-width:80px; }
+  .status-detail { color:var(--muted); font-size:0.85rem; }
+
+  /* Table */
+  table { width:100%; border-collapse:collapse; font-size:0.9rem; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:500; font-size:0.8rem; text-transform:uppercase; letter-spacing:0.04em; }
+  tr:hover td { background:rgba(108,140,255,0.05); }
+
+  /* Buttons */
+  .btn { display:inline-flex; align-items:center; gap:6px; background:var(--card); color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:var(--radius); cursor:pointer; font-size:0.85rem; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.danger { color:var(--red); border-color:var(--red); }
+  .btn.danger:hover { background:rgba(248,113,113,0.1); }
+
+  /* Config editor */
+  .config-editor { width:100%; min-height:200px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:var(--radius); padding:12px; font-family:'Fira Code',monospace; font-size:0.85rem; resize:vertical; }
+  .btn-row { display:flex; gap:8px; margin-top:10px; }
+
+  /* Toast */
+  .toast { position:fixed; bottom:24px; right:24px; background:var(--accent); color:#fff; padding:12px 20px; border-radius:var(--radius); font-size:0.9rem; opacity:0; transition:opacity 0.3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+
+  /* Loading skeleton */
+  .skeleton { background:var(--border); border-radius:4px; animation:pulse 1.5s infinite; height:1.2rem; width:60%; }
+  @keyframes pulse { 0%,100%{opacity:0.4} 50%{opacity:1} }
+
+  /* Responsive */
+  @media (max-width:600px) {
+    .container { padding:12px; }
+    .card .value { font-size:1.4rem; }
+    header { flex-direction:column; gap:10px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>ksearch</span> Dashboard</h1>
+  <button class="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+</header>
+
+<div class="container">
+
+  <!-- Health -->
+  <div class="section-title">Engine Health</div>
+  <div class="card" id="health-card"><div class="skeleton"></div></div>
+
+  <!-- Stats -->
+  <div class="section-title">Statistics</div>
+  <div class="grid grid-2" id="stats-grid">
+    <div class="card"><div class="skeleton"></div></div>
+    <div class="card"><div class="skeleton"></div></div>
+  </div>
+
+  <!-- Search History -->
+  <div class="section-title">Recent Searches</div>
+  <div class="card" id="history-card"><div class="skeleton"></div></div>
+
+  <!-- Search Results -->
+  <div class="section-title">Browse Cached Results</div>
+  <div class="card">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <input type="text" id="search-keyword" placeholder="Enter keyword…"
+             style="flex:1;min-width:200px;padding:8px 12px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);font-size:0.9rem;">
+      <label style="display:flex;align-items:center;gap:4px;font-size:0.85rem;color:var(--muted);">
+        <input type="checkbox" id="search-partial"> Partial match
+      </label>
+      <button class="btn" onclick="loadResults()">🔍 Search</button>
+    </div>
+    <div id="results-area"></div>
+  </div>
+
+  <!-- Cache Actions -->
+  <div class="section-title">Cache Management</div>
+  <div class="card">
+    <div class="btn-row">
+      <button class="btn" onclick="callApi('/api/cache/cleanup')">🧹 Cleanup orphaned entries</button>
+      <button class="btn danger" onclick="if(confirm('Clear ALL cached files?')) callApi('/api/cache/clear')">🗑 Clear all cache</button>
+    </div>
+  </div>
+
+  <!-- Config -->
+  <div class="section-title">Configuration</div>
+  <div class="card" id="config-card">
+    <textarea class="config-editor" id="config-editor"></textarea>
+    <div class="btn-row">
+      <button class="btn" onclick="saveConfig()">💾 Save Config</button>
+      <button class="btn" onclick="loadConfig()">↩ Reload</button>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+function toast(msg, ms=3000) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), ms);
+}
+
+async function api(path, opts) {
+  try {
+    const r = await fetch(path, opts);
+    return await r.json();
+  } catch(e) {
+    toast('Request failed: ' + e.message);
+    return null;
+  }
+}
+
+async function loadHealth() {
+  const d = await api('/api/health');
+  if (!d) return;
+  let html = '';
+  for (const [name, info] of Object.entries(d)) {
+    const cls = info.ok ? 'ok' : 'err';
+    const status = info.ok ? 'Connected' : (info.error || 'Down');
+    let extra = '';
+    if (info.models) extra = ` · Models: ${info.models.join(', ')}`;
+    if (info.url) extra += ` · ${info.url}`;
+    html += `<div class="status-row"><span class="dot ${cls}"></span><span class="status-name">${name}</span><span class="status-detail">${status}${extra}</span></div>`;
+  }
+  $('#health-card').innerHTML = html || '<div class="muted">No services configured</div>';
+}
+
+async function loadStats() {
+  const d = await api('/api/stats');
+  if (!d) return;
+  let html = '';
+  if (d.cache) {
+    const c = d.cache;
+    html += `<div class="card"><h3>Cache</h3>
+      <div class="value">${c.entries ?? '?'}</div><div class="detail">entries</div>
+      <div class="detail">${c.size ?? '?'} · ${c.keywords ?? '?'} keywords · ${c.missing_files ?? 0} missing files</div>
+    </div>`;
+  }
+  if (d.kbase) {
+    const k = d.kbase;
+    html += `<div class="card"><h3>Knowledge Base</h3>
+      <div class="value">${k.entries ?? '?'}</div><div class="detail">entries · mode: ${k.mode ?? '?'}</div>
+      <div class="detail">${k.size ?? '?'} · ${k.source_files ?? '?'} source files</div>
+      ${k.embedding_model ? `<div class="detail">Embedding: ${k.embedding_model}</div>` : ''}
+    </div>`;
+  }
+  $('#stats-grid').innerHTML = html || '<div class="card"><div class="muted">Stats unavailable</div></div>';
+}
+
+async function loadHistory() {
+  const d = await api('/api/search/history');
+  if (!d || !d.length) {
+    $('#history-card').innerHTML = '<div style="color:var(--muted)">No search history</div>';
+    return;
+  }
+  let rows = d.map(h =>
+    `<tr><td>${esc(h.keyword)}</td><td>${h.count}</td><td>${h.latest || '-'}</td></tr>`
+  ).join('');
+  $('#history-card').innerHTML = `<table><thead><tr><th>Keyword</th><th>Count</th><th>Latest</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function loadConfig() {
+  const d = await api('/api/config');
+  if (d) $('#config-editor').value = JSON.stringify(d, null, 2);
+}
+
+async function saveConfig() {
+  let body;
+  try { body = JSON.parse($('#config-editor').value); }
+  catch { toast('Invalid JSON'); return; }
+  const r = await api('/api/config', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  if (r && r.ok) toast('Config saved: ' + r.updated_keys.join(', '));
+  else if (r) toast('Error: ' + (r.error || 'unknown'));
+}
+
+async function callApi(path) {
+  const r = await api(path, { method:'POST' });
+  if (r && r.ok !== false) {
+    toast('Done: ' + JSON.stringify(r));
+    loadAll();
+  } else if (r) toast('Error: ' + JSON.stringify(r));
+}
+
+function esc(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+async function loadResults() {
+  const kw = $('#search-keyword').value.trim();
+  if (!kw) { toast('Enter a keyword first'); return; }
+  const partial = $('#search-partial').checked;
+  const d = await api(`/api/search/results?keyword=${encodeURIComponent(kw)}&partial=${partial}`);
+  const area = $('#results-area');
+  if (!d || !d.length) {
+    area.innerHTML = '<div style="color:var(--muted)">No results found</div>';
+    return;
+  }
+  if (d[0].error) { area.innerHTML = `<div style="color:var(--red)">${esc(d[0].error)}</div>`; return; }
+  let rows = d.map(r =>
+    `<tr><td><a href="${esc(r.url)}" target="_blank" style="color:var(--accent)">${esc(r.title || r.url)}</a></td><td>${esc(r.keyword)}</td><td>${esc(r.engine)}</td><td>${esc(r.cached_date)}</td></tr>`
+  ).join('');
+  area.innerHTML = `<table><thead><tr><th>Title</th><th>Keyword</th><th>Engine</th><th>Date</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function fillSearch(kw) {
+  $('#search-keyword').value = kw;
+  loadResults();
+}
+
+function loadAll() { loadHealth(); loadStats(); loadHistory(); loadConfig(); }
+loadAll();
+setInterval(loadAll, 30000);
+</script>
+</body>
+</html>
