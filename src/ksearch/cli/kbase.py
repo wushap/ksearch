@@ -212,6 +212,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
             )
         except typer.Exit:
             raise
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase ingest")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.ingest",
+                error=exc,
+                summary={"subcommand": "ingest", "path": path},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]File error: {exc}[/red]")
             log_command_failure(
@@ -312,6 +321,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                     "result_count": len(results),
                 },
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase query")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.query",
+                error=exc,
+                summary={"subcommand": "query", "query": query},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]Storage error: {exc}[/red]")
             log_command_failure(
@@ -375,6 +393,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.list",
                 summary={"subcommand": "list", "total_entries": count, "source_count": len(sources)},
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase list")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.list",
+                error=exc,
+                summary={"subcommand": "list"},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]Storage error: {exc}[/red]")
             log_command_failure(
@@ -433,6 +460,18 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.reindex",
                 summary={"subcommand": "reindex", **result},
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase reindex")
+            if json_output:
+                typer.echo(json.dumps({"ok": False, "error": f"Network error: {exc}"}, indent=2, sort_keys=True))
+            else:
+                console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.reindex",
+                error=exc,
+                summary={"subcommand": "reindex"},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             if json_output:
                 typer.echo(json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True))
@@ -503,6 +542,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.clear",
                 summary={"subcommand": "clear"},
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase clear")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.clear",
+                error=exc,
+                summary={"subcommand": "clear"},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]Storage error: {exc}[/red]")
             log_command_failure(
@@ -558,6 +606,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.delete",
                 summary={"subcommand": "delete", "file_path": file_path},
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase delete")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.delete",
+                error=exc,
+                summary={"subcommand": "delete", "file_path": file_path},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]Storage error: {exc}[/red]")
             log_command_failure(
@@ -622,6 +679,15 @@ def register_kbase_commands(kbase_app: typer.Typer) -> None:
                 "ksearch.cli.kbase.reset",
                 summary={"subcommand": "reset"},
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in kbase reset")
+            console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.kbase.reset",
+                error=exc,
+                summary={"subcommand": "reset"},
+            )
+            raise typer.Exit(1)
         except OSError as exc:
             console.print(f"[red]Storage error: {exc}[/red]")
             log_command_failure(

@@ -1,7 +1,9 @@
 """Search command registration for ksearch CLI."""
 
+import logging
 from typing import Optional
 
+import requests
 import typer
 from rich.panel import Panel
 
@@ -23,6 +25,8 @@ from ksearch.iterative_flow.engine import IterativeSearchEngine
 from ksearch.output import format_markdown, format_paths
 from ksearch.searching import SearchEngine
 from ksearch.searxng import SearXNGClient
+
+logger = logging.getLogger(__name__)
 
 
 def register_search_command(app: typer.Typer) -> None:
@@ -151,7 +155,26 @@ def register_search_command(app: typer.Typer) -> None:
                     all_results = iterative_engine.search(keyword)
                     if config.get("verbose", False):
                         console.print(f"[green]✓[/green] Iterative search: {len(all_results)} results")
+                except requests.RequestException as exc:
+                    logger.exception("Network error in iterative search")
+                    console.print(f"[red]Network error (embedding service unreachable): {exc}[/red]")
+                    log_command_failure(
+                        "ksearch.cli.search",
+                        error=exc,
+                        summary={"keyword": keyword, "iterative_enabled": iterative_enabled},
+                    )
+                    raise typer.Exit(1)
+                except OSError as exc:
+                    logger.exception("Storage error in iterative search")
+                    console.print(f"[red]Storage error: {exc}[/red]")
+                    log_command_failure(
+                        "ksearch.cli.search",
+                        error=exc,
+                        summary={"keyword": keyword, "iterative_enabled": iterative_enabled},
+                    )
+                    raise typer.Exit(1)
                 except Exception as exc:
+                    logger.exception("Unexpected error in iterative search")
                     console.print(f"[red]Iterative search error: {exc}[/red]")
                     log_command_failure(
                         "ksearch.cli.search",
@@ -169,7 +192,8 @@ def register_search_command(app: typer.Typer) -> None:
                         if kbase_results and config.get("verbose", False):
                             console.print(f"[cyan]kbase: {len(kbase_results)} results[/cyan]")
                         all_results.extend(kbase_results_to_entries(kbase_results))
-                    except Exception as exc:
+                    except (requests.RequestException, OSError) as exc:
+                        logger.warning("kbase search failed: %s", exc)
                         backend_failures.append({"component": "kbase", "message": str(exc)})
                         if config.get("verbose", False):
                             console.print(f"[yellow]kbase search failed: {exc}[/yellow]")
@@ -180,7 +204,8 @@ def register_search_command(app: typer.Typer) -> None:
                         if web_results and config.get("verbose", False):
                             console.print(f"[cyan]Web: {len(web_results)} results[/cyan]")
                         all_results.extend(web_results)
-                    except Exception as exc:
+                    except (requests.RequestException, OSError) as exc:
+                        logger.warning("web search failed: %s", exc)
                         backend_failures.append({"component": "web", "message": str(exc)})
                         if config.get("verbose", False):
                             console.print(f"[red]Web search error: {exc}[/red]")
@@ -232,8 +257,29 @@ def register_search_command(app: typer.Typer) -> None:
                 summary={"keyword": keyword},
             )
             raise typer.Exit(1)
+        except requests.RequestException as exc:
+            logger.exception("Network error in search command")
+            console.print(f"[red]Network error: {exc}[/red]")
+            console.print("[dim]Check that SearXNG is running (docker compose up -d) and reachable.[/dim]")
+            log_command_failure(
+                "ksearch.cli.search",
+                error=exc,
+                summary={"keyword": keyword},
+            )
+            raise typer.Exit(1)
+        except OSError as exc:
+            logger.exception("Storage error in search command")
+            console.print(f"[red]Storage error: {exc}[/red]")
+            console.print("[dim]Check that the store directory and index database are accessible.[/dim]")
+            log_command_failure(
+                "ksearch.cli.search",
+                error=exc,
+                summary={"keyword": keyword},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
-            console.print(f"[red]Search failed: {type(exc).__name__}[/red]")
+            logger.exception("Unexpected error in search command")
+            console.print(f"[red]Unexpected error: {type(exc).__name__}[/red]")
             console.print("[dim]Try running with --verbose for details, or check that SearXNG is running (docker compose up -d)[/dim]")
             log_command_failure(
                 "ksearch.cli.search",

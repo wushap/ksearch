@@ -1,7 +1,9 @@
 """Optimize command registration for ksearch CLI."""
 
+import logging
 import os
 
+import requests
 import typer
 from rich.panel import Panel
 
@@ -19,6 +21,8 @@ from ksearch.models import ResultEntry
 from ksearch.searching import SearchEngine
 from ksearch.searxng import SearXNGClient
 from ksearch.storage.layout import StorageResolver
+
+logger = logging.getLogger(__name__)
 
 
 def register_optimize_command(app: typer.Typer) -> None:
@@ -141,9 +145,15 @@ def register_optimize_command(app: typer.Typer) -> None:
                 def search_fn(q: str) -> list[ResultEntry]:
                     try:
                         return engine.search(q, config)
-                    except Exception as exc:
+                    except requests.RequestException as exc:
+                        logger.debug("Network error searching for '%s': %s", q, exc)
                         if verbose:
-                            console.print(f"[yellow]Search error for '{q}': {exc}[/yellow]")
+                            console.print(f"[yellow]Network error for '{q}': {exc}[/yellow]")
+                        return []
+                    except OSError as exc:
+                        logger.debug("Storage error searching for '%s': %s", q, exc)
+                        if verbose:
+                            console.print(f"[yellow]Storage error for '{q}': {exc}[/yellow]")
                         return []
 
                 result = optimizer.optimize(query, search_fn)
@@ -192,10 +202,32 @@ def register_optimize_command(app: typer.Typer) -> None:
             )
         except typer.Exit:
             raise
-        except Exception as exc:
+        except requests.RequestException as exc:
+            logger.exception("Network error in optimize command")
+            console.print(f"[red]Network error: {exc}[/red]")
+            console.print("[dim]Check that SearXNG and Ollama are reachable.[/dim]")
             log_command_failure(
                 "ksearch.cli.optimize",
                 error=exc,
                 summary={"query": query, "file_path": file_path},
             )
-            raise
+            raise typer.Exit(1)
+        except OSError as exc:
+            logger.exception("File/IO error in optimize command")
+            console.print(f"[red]File error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.optimize",
+                error=exc,
+                summary={"query": query, "file_path": file_path},
+            )
+            raise typer.Exit(1)
+        except Exception as exc:
+            logger.exception("Unexpected error in optimize command")
+            console.print(f"[red]Unexpected error: {type(exc).__name__}[/red]")
+            console.print("[dim]Run with --verbose for details, or check that Ollama is reachable.[/dim]")
+            log_command_failure(
+                "ksearch.cli.optimize",
+                error=exc,
+                summary={"query": query, "file_path": file_path},
+            )
+            raise typer.Exit(1)

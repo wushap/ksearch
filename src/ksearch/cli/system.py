@@ -1,8 +1,10 @@
 """System and admin command registration for ksearch CLI."""
 
 import json
+import logging
 import os
 
+import requests
 import typer
 from rich.table import Table
 
@@ -16,6 +18,8 @@ from ksearch.debug_logging import (
 )
 from ksearch.embeddings import EmbeddingGenerator
 from ksearch.knowledge.base import KnowledgeBase
+
+logger = logging.getLogger(__name__)
 
 
 def register_stats_command(app: typer.Typer) -> None:
@@ -97,7 +101,28 @@ def register_stats_command(app: typer.Typer) -> None:
                     "kbase_entries": kbase_stats.get("total_entries", 0),
                 },
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in stats command")
+            console.print(f"[red]Network error: {exc}[/red]")
+            console.print("[dim]Check that Qdrant/Ollama services are reachable.[/dim]")
+            log_command_failure(
+                "ksearch.cli.stats",
+                error=exc,
+                summary={"subcommand": "stats"},
+            )
+            raise typer.Exit(1)
+        except OSError as exc:
+            logger.exception("Storage error in stats command")
+            console.print(f"[red]Storage error: {exc}[/red]")
+            console.print("[dim]Check that the cache database and kbase storage are accessible.[/dim]")
+            log_command_failure(
+                "ksearch.cli.stats",
+                error=exc,
+                summary={"subcommand": "stats"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
+            logger.exception("Unexpected error in stats command")
             console.print(f"[red]Failed to retrieve stats: {type(exc).__name__}[/red]")
             console.print("[dim]Check that the cache database is accessible and not corrupted.[/dim]")
             log_command_failure(
@@ -200,7 +225,26 @@ def register_config_command(app: typer.Typer) -> None:
                     "ksearch.cli.config",
                     summary={"subcommand": "config", "action": "noop"},
                 )
+        except json.JSONDecodeError as exc:
+            logger.exception("JSON parse error in config command")
+            console.print(f"[red]Config file is not valid JSON: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.config",
+                error=exc,
+                summary={"subcommand": "config"},
+            )
+            raise typer.Exit(1)
+        except OSError as exc:
+            logger.exception("File error in config command")
+            console.print(f"[red]File error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.config",
+                error=exc,
+                summary={"subcommand": "config"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
+            logger.exception("Unexpected error in config command")
             console.print(f"[red]{exc}[/red]")
             log_command_failure(
                 "ksearch.cli.config",
@@ -244,14 +288,12 @@ def register_health_command(app: typer.Typer) -> None:
 
             searxng_ok = False
             try:
-                import requests
-
                 response = requests.get("http://localhost:48888/search?q=test&format=json", timeout=5)
                 searxng_ok = response.status_code == 200
                 status = "[green]✓[/green]" if searxng_ok else "[red]✗[/red]"
                 table.add_row("SearXNG", status, "http://localhost:48888")
-            except Exception as exc:
-                table.add_row("SearXNG", "[red]✗[/red]", str(exc)[:30])
+            except requests.RequestException as exc:
+                table.add_row("SearXNG", "[red]✗[/red]", str(exc)[:50])
 
             console.print(table)
             log_command_success(
@@ -263,7 +305,27 @@ def register_health_command(app: typer.Typer) -> None:
                     "searxng": searxng_ok,
                 },
             )
+        except requests.RequestException as exc:
+            logger.exception("Network error in health check")
+            console.print(f"[red]Network error: {exc}[/red]")
+            console.print("[dim]Check that Docker services are running (docker compose up -d).[/dim]")
+            log_command_failure(
+                "ksearch.cli.health",
+                error=exc,
+                summary={"subcommand": "health"},
+            )
+            raise typer.Exit(1)
+        except OSError as exc:
+            logger.exception("Storage/IO error in health check")
+            console.print(f"[red]IO error: {exc}[/red]")
+            log_command_failure(
+                "ksearch.cli.health",
+                error=exc,
+                summary={"subcommand": "health"},
+            )
+            raise typer.Exit(1)
         except Exception as exc:
+            logger.exception("Unexpected error in health check")
             console.print(f"[red]Health check failed: {type(exc).__name__}[/red]")
             console.print("[dim]Check that Docker services are running (docker compose up -d).[/dim]")
             log_command_failure(
