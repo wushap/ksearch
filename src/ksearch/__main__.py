@@ -74,9 +74,27 @@ def _did_command_succeed() -> bool:
     return False
 
 
+def _version_callback(value: bool) -> None:
+    if value:
+        try:
+            from importlib.metadata import version
+            ver = version("ksearch")
+        except Exception:
+            ver = "unknown (dev install)"
+        typer.echo(f"ksearch {ver}")
+        raise typer.Exit()
+
+
 @app.callback()
 def root_callback(
     ctx: typer.Context,
+    version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show version and exit.",
+    ),
     debug: bool = typer.Option(
         False,
         "--debug",
