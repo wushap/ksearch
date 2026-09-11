@@ -1,23 +1,8 @@
 """System and admin command registration for ksearch CLI."""
 
-import json
 import logging
-import os
 
-import requests
 import typer
-from rich.table import Table
-
-from ksearch.cache_layer import CacheManager
-from ksearch.cli_common import build_stats_table, console, format_size
-from ksearch.configuration import expand_path, init_default_config, load_config
-from ksearch.debug_logging import (
-    log_command_failure,
-    log_command_start,
-    log_command_success,
-)
-from ksearch.embeddings import EmbeddingGenerator
-from ksearch.knowledge.base import KnowledgeBase
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +18,20 @@ def register_stats_command(app: typer.Typer) -> None:
         embedding_model: str = typer.Option("nomic-embed-text", "--embedding-model", help="Embedding model"),
         embedding_dimension: int = typer.Option(768, "--embedding-dimension", help="Embedding dimension"),
         ollama_url: str = typer.Option("http://localhost:11434", "--ollama-url", help="Ollama URL"),
+        output_format: str = typer.Option("table", "--format", "-f", help="Output format: table, json, yaml, or markdown"),
     ):
         """Show unified cache and kbase statistics."""
+        import requests
+
+        from ksearch.cache_layer import CacheManager
+        from ksearch.cli_common import VALID_FORMATS, build_stats_table, console, format_size, format_stats
+        if output_format not in VALID_FORMATS:
+            console.print(f"[red]Unknown format '{output_format}'. Valid: {', '.join(sorted(VALID_FORMATS))}[/red]")
+            raise typer.Exit(1)
+        from ksearch.configuration import expand_path
+        from ksearch.debug_logging import log_command_failure, log_command_start, log_command_success
+        from ksearch.knowledge.base import KnowledgeBase
+
         log_command_start(
             "ksearch.cli.stats",
             config_snapshot={
@@ -53,15 +50,20 @@ def register_stats_command(app: typer.Typer) -> None:
             cache = CacheManager(expand_path(index_db), expand_path(store_dir))
             cache_stats = cache.stats()
 
-            kbase = KnowledgeBase(
-                mode=kbase_mode,
-                persist_dir=kbase_dir,
-                qdrant_url=qdrant_url if kbase_mode == "qdrant" else None,
-                embedding_model=embedding_model,
-                embedding_dimension=embedding_dimension,
-                ollama_url=ollama_url,
-            )
-            kbase_stats = kbase.stats()
+            try:
+                kbase = KnowledgeBase(
+                    mode=kbase_mode,
+                    persist_dir=kbase_dir,
+                    qdrant_url=qdrant_url if kbase_mode == "qdrant" else None,
+                    embedding_model=embedding_model,
+                    embedding_dimension=embedding_dimension,
+                    ollama_url=ollama_url,
+                )
+                kbase_stats = kbase.stats()
+            except ImportError as exc:
+                console.print(f"[yellow]kbase unavailable: {exc}[/yellow]")
+                console.print("[dim]Showing cache-only stats. Install with: uv pip install -e '.[all]'[/dim]")
+                kbase_stats = {"total_entries": 0, "source_file_count": 0, "total_size_bytes": 0, "mode": kbase_mode, "embedding_model": "N/A", "sources": {}}
 
             overview_rows = [
                 ("Cache entries", str(cache_stats.get("total_entries", 0))),
@@ -71,7 +73,7 @@ def register_stats_command(app: typer.Typer) -> None:
                 ("kbase source files", str(kbase_stats.get("source_file_count", 0))),
                 ("Total size", format_size(cache_stats.get("total_size_bytes", 0) + kbase_stats.get("total_size_bytes", 0))),
             ]
-            console.print(build_stats_table("Overview", overview_rows))
+            console.print(format_stats(overview_rows, "Overview", output_format))
 
             cache_rows = [
                 ("Entries", str(cache_stats.get("total_entries", 0))),
@@ -81,7 +83,7 @@ def register_stats_command(app: typer.Typer) -> None:
                 ("Top domains", ", ".join(f"{name}:{count}" for name, count in list(cache_stats.get("domains", {}).items())[:5]) or "N/A"),
                 ("Engines", ", ".join(f"{name}:{count}" for name, count in list(cache_stats.get("engines", {}).items())[:5]) or "N/A"),
             ]
-            console.print(build_stats_table("Cache Stats", cache_rows))
+            console.print(format_stats(cache_rows, "Cache Stats", output_format))
 
             kbase_rows = [
                 ("Entries", str(kbase_stats.get("total_entries", 0))),
@@ -92,7 +94,7 @@ def register_stats_command(app: typer.Typer) -> None:
                 ("Embedding dimension", str(kbase_stats.get("embedding_dimension", "unknown"))),
                 ("Sources", ", ".join(f"{name}:{count}" for name, count in list(kbase_stats.get("sources", {}).items())[:5]) or "N/A"),
             ]
-            console.print(build_stats_table("kbase stats", kbase_rows))
+            console.print(format_stats(kbase_rows, "kbase stats", output_format))
             log_command_success(
                 "ksearch.cli.stats",
                 summary={
@@ -146,6 +148,15 @@ def register_config_command(app: typer.Typer) -> None:
         ollama_url: str = typer.Option(None, "--ollama-url", help="Set Ollama URL"),
     ):
         """Manage configuration."""
+        import json
+        import os
+
+        from rich.table import Table
+
+        from ksearch.cli_common import console
+        from ksearch.configuration import expand_path, init_default_config, load_config
+        from ksearch.debug_logging import log_command_failure, log_command_start, log_command_success
+
         config_path = expand_path("~/.ksearch/config.json")
         log_command_start(
             "ksearch.cli.config",
@@ -162,6 +173,8 @@ def register_config_command(app: typer.Typer) -> None:
         )
         try:
             if init:
+                if os.path.isfile(config_path):
+                    console.print(f"[yellow]Config already exists at {config_path}. Overwriting with defaults.[/yellow]")
                 init_default_config(config_path)
                 console.print(f"[green]✓[/green] Config initialized at {config_path}")
                 log_command_success(
@@ -257,9 +270,21 @@ def register_config_command(app: typer.Typer) -> None:
 def register_health_command(app: typer.Typer) -> None:
     @app.command("health")
     def health_check(
-        ollama_url: str = typer.Option("http://localhost:11434", "--ollama-url", help="Ollama URL"),
+        ollama_url: str = typer.Option(None, "--ollama-url", help="Ollama URL"),
     ):
         """Check health of all services."""
+        import requests
+
+        from rich.table import Table
+
+        from ksearch.cli_common import console
+        from ksearch.configuration import load_config as _load
+        from ksearch.debug_logging import log_command_failure, log_command_start, log_command_success
+        from ksearch.embeddings import EmbeddingGenerator
+
+        _cfg = _load("~/.ksearch/config.json")
+        ollama_url = ollama_url or _cfg.get("ollama_url", "http://localhost:11434")
+        searxng_url = _cfg.get("searxng_url", "http://localhost:48888")
         log_command_start(
             "ksearch.cli.health",
             config_snapshot={"ollama_url": ollama_url},
@@ -288,10 +313,10 @@ def register_health_command(app: typer.Typer) -> None:
 
             searxng_ok = False
             try:
-                response = requests.get("http://localhost:48888/search?q=test&format=json", timeout=5)
+                response = requests.get(f"{searxng_url}/search?q=test&format=json", timeout=5)
                 searxng_ok = response.status_code == 200
                 status = "[green]✓[/green]" if searxng_ok else "[red]✗[/red]"
-                table.add_row("SearXNG", status, "http://localhost:48888")
+                table.add_row("SearXNG", status, searxng_url)
             except requests.RequestException as exc:
                 table.add_row("SearXNG", "[red]✗[/red]", str(exc)[:50])
 
