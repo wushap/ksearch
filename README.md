@@ -15,6 +15,24 @@ Instead of treating search as a stateless query, `ksearch` turns each run into r
 - Ollama-based reranking and post-search optimization with graceful degradation
 - unified cache + kbase statistics for observability
 
+## Quick Start
+
+```bash
+# 1. Install
+uv sync
+
+# 2. Initialize config
+uv run ksearch config --init
+
+# 3. Run your first search
+uv run ksearch search "your query"
+
+# 4. Check service health
+uv run ksearch health
+```
+
+> **Tip:** If you see a `VIRTUAL_ENV` warning, either `unset VIRTUAL_ENV` or use `uv run --active ksearch ...`.
+
 ## Why ksearch
 
 Most CLI search tools stop at "return search results".  
