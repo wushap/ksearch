@@ -11,6 +11,8 @@ from ksearch.cli_kbase import register_kbase_commands
 from ksearch.cli_optimize import register_optimize_command
 from ksearch.cli_search import register_search_command
 from ksearch.cli.evals import register_eval_command
+from ksearch.cli.history import register_history_command
+from ksearch.cli.repl import register_repl_command
 from ksearch.cli_system import (
     register_config_command,
     register_health_command,
@@ -132,6 +134,8 @@ register_kbase_commands(kbase_app)
 register_wiki_commands(wiki_app)
 register_optimize_command(app)
 register_eval_command(app)
+register_history_command(app)
+register_repl_command(app)
 
 
 def main():

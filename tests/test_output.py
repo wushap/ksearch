@@ -1,6 +1,8 @@
 """Tests for ksearch.output module."""
 
-from ksearch.output import format_markdown, format_paths
+from rich.console import Console
+
+from ksearch.output import format_cards, format_markdown, format_paths, format_rich
 from ksearch.models import ResultEntry
 
 
@@ -104,3 +106,76 @@ def test_format_markdown_with_iterative_web_result_uses_network_section():
     assert "## Web Results (1)" in output
     assert "Expanded Web Article" in output
     assert "/store/example.md" in output
+
+
+def test_format_rich_with_results():
+    """Test format_rich renders cards without errors."""
+    entries = [
+        ResultEntry(
+            url="https://example.com/a",
+            title="Test Article",
+            content="This is a test about python asyncio programming.",
+            file_path="/path/to/a.md",
+            cached=False,
+            source="google",
+            cached_date="",
+        ),
+    ]
+
+    console = Console(file=__import__("io").StringIO(), force_terminal=True)
+    format_rich(entries, "python", console)
+    output = console.file.getvalue()
+
+    assert "Test Article" in output
+    assert "1" in output  # result number
+
+
+def test_format_rich_empty_results():
+    """Test format_rich with no results."""
+    console = Console(file=__import__("io").StringIO(), force_terminal=True)
+    format_rich([], "nonexistent", console)
+    output = console.file.getvalue()
+
+    assert "No results" in output
+
+
+def test_format_cards_is_alias():
+    """Test that format_cards works as alias for format_rich."""
+    entries = [
+        ResultEntry(
+            url="https://example.com/a",
+            title="Article A",
+            content="Content A",
+            file_path="/a.md",
+            cached=True,
+            source="google",
+            cached_date="2026-01-01",
+        ),
+    ]
+
+    console = Console(file=__import__("io").StringIO(), force_terminal=True)
+    format_cards(entries, "test", console)
+    output = console.file.getvalue()
+
+    assert "Article A" in output
+
+
+def test_format_rich_with_cached_badge():
+    """Test format_rich shows cached badge for cached entries."""
+    entries = [
+        ResultEntry(
+            url="https://example.com/a",
+            title="Cached Article",
+            content="Cached content",
+            file_path="/a.md",
+            cached=True,
+            source="google",
+            cached_date="2026-01-01",
+        ),
+    ]
+
+    console = Console(file=__import__("io").StringIO(), force_terminal=True)
+    format_rich(entries, "test", console)
+    output = console.file.getvalue()
+
+    assert "cached" in output.lower()

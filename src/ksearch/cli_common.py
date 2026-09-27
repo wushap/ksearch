@@ -213,6 +213,18 @@ def kbase_results_to_entries(results: list) -> list[ResultEntry]:
     return entries
 
 
+VALID_FORMATS = {"table", "json", "yaml", "markdown"}
+
+
+def bar_chart(value: int, max_value: int, width: int = 20) -> str:
+    """Render a Unicode bar chart string."""
+    if max_value <= 0:
+        return "░" * width
+    filled = round(value / max_value * width)
+    filled = max(0, min(width, filled))
+    return "█" * filled + "░" * (width - filled)
+
+
 def build_stats_table(title: str, rows: list[tuple[str, str]]) -> Table:
     """Build a two-column stats table."""
     table = Table(title=title)
@@ -221,3 +233,24 @@ def build_stats_table(title: str, rows: list[tuple[str, str]]) -> Table:
     for metric, value in rows:
         table.add_row(metric, value)
     return table
+
+
+def format_stats(rows: list[tuple[str, str]], title: str, fmt: str = "table"):
+    """Format stats rows in the requested format.
+
+    Returns a Rich Table for 'table', or a string for json/yaml/markdown.
+    """
+    if fmt == "table":
+        return build_stats_table(title, rows)
+    if fmt == "json":
+        import json
+        return json.dumps({metric: value for metric, value in rows}, indent=2)
+    if fmt == "yaml":
+        import yaml
+        return yaml.dump({metric: value for metric, value in rows}, default_flow_style=False)
+    if fmt == "markdown":
+        lines = [f"## {title}", "", "| Metric | Value |", "| --- | --- |"]
+        for metric, value in rows:
+            lines.append(f"| {metric} | {value} |")
+        return "\n".join(lines)
+    return build_stats_table(title, rows)

@@ -22,7 +22,7 @@ from ksearch.debug_logging import (
     log_command_success,
 )
 from ksearch.iterative_flow.engine import IterativeSearchEngine
-from ksearch.output import format_markdown, format_paths
+from ksearch.output import format_cards, format_markdown, format_paths, format_rich
 from ksearch.searching import SearchEngine
 from ksearch.searxng import SearXNGClient
 
@@ -36,6 +36,8 @@ def register_search_command(app: typer.Typer) -> None:
     def search(
         keyword: str,
         output_format: str = typer.Option(None, "--format", "-f", help="Output format: markdown or path"),
+        output_style: str = typer.Option(None, "--output", "-o", help="Output style: cards, markdown, or path"),
+        sort_by: str = typer.Option(None, "--sort", help="Sort results: relevance, date, or source"),
         time_range: str = typer.Option(None, "--time-range", "-t", help="Time range: day/week/month/year"),
         max_results: int = typer.Option(None, "--max-results", "-m", help="Max results"),
         searxng_url: str = typer.Option(None, "--searxng-url", "-s", help="SearXNG URL"),
@@ -80,6 +82,10 @@ def register_search_command(app: typer.Typer) -> None:
                 cli_args["rerank_enabled"] = rerank
             if allow_embedding_fallback is not None:
                 cli_args["allow_embedding_fallback"] = allow_embedding_fallback
+            if sort_by is not None:
+                cli_args["sort_by"] = sort_by
+            if output_style is not None:
+                cli_args["output_style"] = output_style
             optional_values = {
                 "format": output_format,
                 "time_range": time_range,
@@ -210,11 +216,33 @@ def register_search_command(app: typer.Typer) -> None:
                         if config.get("verbose", False):
                             console.print(f"[red]Web search error: {exc}[/red]")
 
-            output = format_paths(all_results) if config["format"] == "path" else format_markdown(all_results, keyword)
-            console.print(output)
+            # Apply sorting
+            effective_sort = config.get("sort_by", "relevance")
+            if effective_sort == "date":
+                all_results.sort(key=lambda r: r.cached_date or "", reverse=True)
+            elif effective_sort == "source":
+                all_results.sort(key=lambda r: r.source or "")
+
+            # Determine output style (--output takes precedence over --format)
+            effective_output = config.get("output_style") or config.get("format", "cards")
+
+            if effective_output == "cards":
+                format_rich(all_results, keyword, console)
+            elif effective_output == "path":
+                console.print(format_paths(all_results))
+            else:
+                console.print(format_markdown(all_results, keyword))
 
             if config.get("verbose", False):
                 console.print(f"[green]✓[/green] Total: {len(all_results)} results")
+
+            # Save to history
+            try:
+                from ksearch.history import SearchHistory
+                hist = SearchHistory()
+                hist.add(keyword, len(all_results), effective_output)
+            except Exception:
+                pass  # history is non-critical
 
             summary = {
                 "keyword": keyword,
