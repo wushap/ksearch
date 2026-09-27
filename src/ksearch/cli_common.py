@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import requests
+import typer
 from rich.console import Console
 from rich.table import Table
 
@@ -14,6 +16,168 @@ from ksearch.models import ResultEntry
 
 
 console = Console()
+
+VALID_FORMATS = {"table", "json", "yaml", "markdown"}
+
+
+def friendly_error_message(exc: Exception) -> tuple[str, str]:
+    """Map common exception types to (cause, suggestion) pairs."""
+    if isinstance(exc, requests.ConnectionError):
+        return (
+            "Cannot connect to the service",
+            "Check that the service is running: docker compose up -d",
+        )
+    if isinstance(exc, requests.Timeout):
+        return (
+            "Request timed out",
+            "Increase --timeout or check network connectivity",
+        )
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        code = exc.response.status_code
+        if code == 401:
+            return (f"HTTP {code}: Unauthorized", "Check API key or authentication settings")
+        if code == 403:
+            return (f"HTTP {code}: Forbidden", "Check permissions for this resource")
+        if code == 404:
+            return (f"HTTP {code}: Not Found", "Check the URL configuration")
+        if code >= 500:
+            return (f"HTTP {code}: Server error", "The server is having issues; try again later")
+        return (f"HTTP {code}", "Check the request and server configuration")
+    if isinstance(exc, ConnectionRefusedError):
+        return (
+            "Connection refused",
+            "The service is not running or not accepting connections on this port",
+        )
+    if isinstance(exc, OSError):
+        msg = str(exc).lower()
+        if "permission denied" in msg:
+            return (
+                "Permission denied",
+                "Check file permissions or run with appropriate privileges",
+            )
+        if "no such file" in msg or "not found" in msg:
+            return (
+                "File or directory not found",
+                "Check the path and ensure the service has been initialized",
+            )
+        return (str(exc), "Check file paths and permissions")
+    if isinstance(exc, json.JSONDecodeError):
+        return (
+            "Invalid JSON format",
+            "Check the file syntax or reinitialize with: ksearch config --init",
+        )
+    if isinstance(exc, (ImportError, ModuleNotFoundError)):
+        return (
+            "Missing dependency",
+            "Install with: uv pip install -e '.[all]'",
+        )
+    if isinstance(exc, ValueError):
+        return (str(exc), "Check the input parameters")
+    return (str(exc) or type(exc).__name__, "Run with --verbose for more details")
+
+
+def format_error(
+    title: str,
+    message: str,
+    cause: str | None = None,
+    suggestion: str | None = None,
+) -> str:
+    """Build a Rich-formatted error block."""
+    lines = [f"[red bold]Error: {title}[/red bold]", message]
+    if cause:
+        lines.append(f"[dim]Cause: {cause}[/dim]")
+    if suggestion:
+        lines.append(f"[yellow]Suggestion: {suggestion}[/yellow]")
+    return "\n".join(lines)
+
+
+def print_error(title: str, exc: Exception, show_traceback: bool = False) -> None:
+    """Print a user-friendly error with cause and suggestion."""
+    cause, suggestion = friendly_error_message(exc)
+    console.print(format_error(title, str(exc), cause, suggestion))
+    if show_traceback:
+        import traceback
+        console.print(f"[dim]{traceback.format_exc()}[/dim]")
+
+
+def format_stats(
+    rows: list[tuple[str, str]],
+    title: str,
+    output_format: str = "table",
+) -> str:
+    """Format stats rows for the given output format."""
+    if output_format == "table":
+        table = build_stats_table(title, rows)
+        with console.capture() as capture:
+            console.print(table)
+        return capture.get()
+
+    if output_format == "json":
+        import json as _json
+        return _json.dumps({metric: value for metric, value in rows}, indent=2)
+
+    if output_format == "yaml":
+        lines = [f"# {title}", ""]
+        for metric, value in rows:
+            lines.append(f"{metric}: {value}")
+        return "\n".join(lines)
+
+    if output_format == "markdown":
+        lines = [f"## {title}", "", "| Metric | Value |", "| --- | --- |"]
+        for metric, value in rows:
+            lines.append(f"| {metric} | {value} |")
+        return "\n".join(lines)
+
+    return str(rows)
+
+
+# ─── Command examples registry ────────────────────────────────────────
+
+EXAMPLES: dict[str, list[str]] = {
+    "search": [
+        'ksearch search "python asyncio"              Basic search',
+        'ksearch search "rust vs go" -f path          Output file paths only',
+        'ksearch search "docker" -t week              Limit to past week',
+        'ksearch search "ml papers" --kbase qdrant    Search knowledge base',
+        'ksearch search "query" --iterative --kbase   Iterative kbase-first search',
+        'ksearch search "term" --only-cache            Search local cache only',
+        'ksearch search "term" --no-cache --verbose    Force network, verbose output',
+    ],
+    "stats": [
+        "ksearch stats                                 Show all stats (table)",
+        "ksearch stats -f json                         Stats as JSON",
+        "ksearch stats --kbase-mode qdrant             Include Qdrant kbase stats",
+    ],
+    "config": [
+        "ksearch config --init                         Initialize default config",
+        "ksearch config --show                         Show current config",
+        'ksearch config --searxng-url http://host:port Set SearXNG URL',
+    ],
+    "health": [
+        "ksearch health                                Check all services",
+        "ksearch health --ollama-url http://host:port  Custom Ollama URL",
+    ],
+    "doctor": [
+        "ksearch doctor                                Run all diagnostic checks",
+    ],
+}
+
+
+def examples_callback(command_name: str):
+    """Return a Typer option callback that prints examples and exits."""
+
+    def _callback(value: bool) -> None:
+        if not value:
+            return
+        lines = EXAMPLES.get(command_name, [])
+        if lines:
+            console.print(f"\n[bold]Examples for ksearch {command_name}:[/bold]\n")
+            for line in lines:
+                console.print(f"  {line}")
+            console.print()
+        raise typer.Exit()
+
+    return _callback
 
 
 def format_size(num_bytes: int) -> str:

@@ -4,6 +4,8 @@ import logging
 
 import typer
 
+from ksearch.cli_common import examples_callback
+
 logger = logging.getLogger(__name__)
 
 
@@ -271,13 +273,19 @@ def register_health_command(app: typer.Typer) -> None:
     @app.command("health")
     def health_check(
         ollama_url: str = typer.Option(None, "--ollama-url", help="Ollama URL"),
+        examples: bool = typer.Option(
+            False, "--examples",
+            callback=examples_callback("health"),
+            is_eager=True,
+            help="Show usage examples and exit",
+        ),
     ):
         """Check health of all services."""
         import requests
 
         from rich.table import Table
 
-        from ksearch.cli_common import console
+        from ksearch.cli_common import console, friendly_error_message
         from ksearch.configuration import load_config as _load
         from ksearch.debug_logging import log_command_failure, log_command_start, log_command_success
         from ksearch.embeddings import EmbeddingGenerator
@@ -361,11 +369,132 @@ def register_health_command(app: typer.Typer) -> None:
             raise typer.Exit(1)
 
 
+def register_doctor_command(app: typer.Typer) -> None:
+    @app.command("doctor")
+    def doctor_cmd():
+        """Run environment diagnostics and suggest fixes."""
+        import json
+        import os
+        import shutil
+
+        import requests
+
+        from ksearch.cli_common import console, friendly_error_message
+        from ksearch.configuration import expand_path, load_config
+
+        checks_passed = 0
+        checks_failed = 0
+
+        def check(name: str, ok: bool, detail: str = "", suggestion: str = "") -> None:
+            nonlocal checks_passed, checks_failed
+            if ok:
+                checks_passed += 1
+                console.print(f"  [green]✓[/green] {name}")
+                if detail:
+                    console.print(f"    [dim]{detail}[/dim]")
+            else:
+                checks_failed += 1
+                console.print(f"  [red]✗[/red] {name}")
+                if detail:
+                    console.print(f"    [dim]{detail}[/dim]")
+                if suggestion:
+                    console.print(f"    [yellow]Suggestion: {suggestion}[/yellow]")
+
+        console.print("[bold]ksearch doctor[/bold]\n")
+
+        # --- Config ---
+        console.print("[cyan]Configuration[/cyan]")
+        config_path = expand_path("~/.ksearch/config.json")
+        if os.path.isfile(config_path):
+            try:
+                config = load_config(config_path)
+                check("Config file", True, f"{config_path} ({len(config)} keys)")
+            except Exception as exc:
+                cause, suggestion = friendly_error_message(exc)
+                check("Config file", False, cause, suggestion)
+                config = {}
+        else:
+            check("Config file", False, "Not found", "Run: ksearch config --init")
+            config = {}
+
+        # --- SearXNG ---
+        console.print("\n[cyan]SearXNG[/cyan]")
+        searxng_url = config.get("searxng_url", "http://localhost:48888")
+        try:
+            resp = requests.get(f"{searxng_url}/search?q=test&format=json", timeout=5)
+            check("SearXNG", resp.status_code == 200, searxng_url)
+        except Exception as exc:
+            cause, suggestion = friendly_error_message(exc)
+            check("SearXNG", False, f"{searxng_url}: {cause}", suggestion)
+
+        # --- Ollama ---
+        console.print("\n[cyan]Ollama[/cyan]")
+        ollama_url = config.get("ollama_url", "http://localhost:11434")
+        try:
+            resp = requests.get(f"{ollama_url}/api/tags", timeout=5)
+            if resp.status_code == 200:
+                models = [m["name"] for m in resp.json().get("models", [])]
+                check("Ollama", True, f"{ollama_url} ({len(models)} models)")
+            else:
+                check("Ollama", False, f"HTTP {resp.status_code}", "Check Ollama service status")
+        except Exception as exc:
+            cause, suggestion = friendly_error_message(exc)
+            check("Ollama", False, f"{ollama_url}: {cause}", suggestion)
+
+        # --- kbase backend ---
+        kbase_mode = config.get("kbase_mode")
+        if kbase_mode and kbase_mode != "none":
+            console.print(f"\n[cyan]kbase ({kbase_mode})[/cyan]")
+            if kbase_mode == "qdrant":
+                qdrant_url = (config.get("qdrant_url") or "http://localhost:6333").rstrip("/")
+                try:
+                    resp = requests.get(f"{qdrant_url}/collections", timeout=5)
+                    check("Qdrant", resp.status_code == 200, qdrant_url)
+                except Exception as exc:
+                    cause, suggestion = friendly_error_message(exc)
+                    check("Qdrant", False, f"{qdrant_url}: {cause}", suggestion)
+            elif kbase_mode == "chroma":
+                try:
+                    import chromadb  # noqa: F401
+                    check("ChromaDB", True)
+                except ImportError as exc:
+                    cause, suggestion = friendly_error_message(exc)
+                    check("ChromaDB", False, cause, suggestion)
+
+        # --- Disk space ---
+        console.print("\n[cyan]Disk space[/cyan]")
+        store_dir = expand_path(config.get("store_dir", "~/.ksearch/store"))
+        store_parent = os.path.dirname(store_dir)
+        if os.path.isdir(store_parent):
+            usage = shutil.disk_usage(store_parent)
+            free_gb = usage.free / (1024 ** 3)
+            ok = free_gb >= 1.0
+            check(
+                "Store directory",
+                ok,
+                f"{store_parent}: {free_gb:.1f} GB free",
+                "Free up disk space" if not ok else "",
+            )
+        else:
+            check("Store directory", True, f"{store_parent} (will be created on first use)")
+
+        # --- Summary ---
+        console.print()
+        if checks_failed == 0:
+            console.print(f"[green bold]All {checks_passed} checks passed.[/green bold]")
+        else:
+            console.print(
+                f"[yellow]{checks_passed} passed, {checks_failed} failed.[/yellow]"
+            )
+            raise typer.Exit(1)
+
+
 __all__ = [
     "CacheManager",
     "EmbeddingGenerator",
     "KnowledgeBase",
     "register_config_command",
+    "register_doctor_command",
     "register_health_command",
     "register_stats_command",
 ]

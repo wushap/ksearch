@@ -1,5 +1,6 @@
 """CLI entry point for ksearch."""
 
+import difflib
 import os
 import sys
 
@@ -16,6 +17,7 @@ from ksearch.cli.init import register_init_commands
 from ksearch.cli.repl import register_repl_command
 from ksearch.cli_system import (
     register_config_command,
+    register_doctor_command,
     register_health_command,
     register_stats_command,
 )
@@ -28,11 +30,28 @@ from ksearch.debug_logging import (
     write_context,
 )
 
+KNOWN_COMMANDS = [
+    "search", "stats", "config", "health", "doctor",
+    "kbase", "wiki", "optimize", "eval",
+]
+
 
 class DebugTyperGroup(TyperGroup):
     def make_context(self, info_name, args, parent=None, **extra):
         raw_argv = list(args) if args is not None else list(sys.argv[1:])
-        ctx = super().make_context(info_name, args, parent=parent, **extra)
+        try:
+            ctx = super().make_context(info_name, args, parent=parent, **extra)
+        except click.exceptions.UsageError as exc:
+            # "did you mean" for unknown commands
+            tokens = [t for t in raw_argv if not t.startswith("-")]
+            if tokens:
+                guess = tokens[0]
+                matches = difflib.get_close_matches(guess, KNOWN_COMMANDS, n=1, cutoff=0.6)
+                if matches:
+                    typer.echo(f"Unknown command: {guess}")
+                    typer.echo(f"Did you mean: {matches[0]}?")
+                    raise SystemExit(2) from exc
+            raise
         ctx.meta["raw_argv"] = raw_argv
         return ctx
 
@@ -149,6 +168,7 @@ register_search_command(app)
 register_stats_command(app)
 register_config_command(app)
 register_health_command(app)
+register_doctor_command(app)
 register_kbase_commands(kbase_app)
 register_wiki_commands(wiki_app)
 register_optimize_command(app)

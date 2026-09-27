@@ -11,6 +11,7 @@ from ksearch.cache_layer import CacheManager
 from ksearch.cli_common import (
     build_kbase,
     console,
+    examples_callback,
     kbase_results_to_entries,
     resolve_search_runtime_config,
 )
@@ -62,6 +63,10 @@ def register_search_command(app: typer.Typer) -> None:
         hybrid: Optional[bool] = typer.Option(None, "--hybrid/--no-hybrid", help="Enable hybrid BM25+vector search"),
         rerank: Optional[bool] = typer.Option(None, "--rerank/--no-rerank", help="Enable Ollama-based re-ranking"),
         verbose: Optional[bool] = typer.Option(None, "--verbose/--no-verbose", "-v", help="Verbose output"),
+        examples: bool = typer.Option(
+            False, "--examples", callback=examples_callback("search"),
+            is_eager=True, help="Show usage examples and exit",
+        ),
     ):
         """Search for keyword in cache, kbase, and/or network."""
         try:

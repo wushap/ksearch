@@ -46,11 +46,17 @@ def register_health_command(app):
     _system.EmbeddingGenerator = _CompatProxy("EmbeddingGenerator")
     return _system.register_health_command(app)
 
+
+def register_doctor_command(app):
+    return _system.register_doctor_command(app)
+
+
 __all__ = [
     "CacheManager",
     "EmbeddingGenerator",
     "KnowledgeBase",
     "register_config_command",
+    "register_doctor_command",
     "register_health_command",
     "register_stats_command",
 ]
