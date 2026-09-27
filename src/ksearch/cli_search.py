@@ -2,13 +2,19 @@
 
 from ksearch.cli import search as _search
 
-SearchEngine = _search.SearchEngine
+
+def __getattr__(name: str):
+    if name == "SearchEngine":
+        from ksearch.searching.service import SearchEngine
+        return SearchEngine
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _CompatProxy:
     """Call through to the mutable legacy module symbol at runtime."""
 
     def __call__(self, *args, **kwargs):
+        from ksearch.searching.service import SearchEngine
         return SearchEngine(*args, **kwargs)
 
 

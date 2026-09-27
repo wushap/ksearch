@@ -2,9 +2,19 @@
 
 from ksearch.cli import system as _system
 
-CacheManager = _system.CacheManager
-EmbeddingGenerator = _system.EmbeddingGenerator
-KnowledgeBase = _system.KnowledgeBase
+_LAZY_IMPORTS = {
+    "CacheManager": "ksearch.cache_layer",
+    "EmbeddingGenerator": "ksearch.embeddings",
+    "KnowledgeBase": "ksearch.knowledge.base",
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_IMPORTS:
+        import importlib
+        mod = importlib.import_module(_LAZY_IMPORTS[name])
+        return getattr(mod, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _CompatProxy:
@@ -14,7 +24,12 @@ class _CompatProxy:
         self.symbol_name = symbol_name
 
     def __call__(self, *args, **kwargs):
-        return globals()[self.symbol_name](*args, **kwargs)
+        cls = globals().get(self.symbol_name)
+        if cls is None and self.symbol_name in _LAZY_IMPORTS:
+            import importlib
+            mod = importlib.import_module(_LAZY_IMPORTS[self.symbol_name])
+            cls = getattr(mod, self.symbol_name)
+        return cls(*args, **kwargs)
 
 
 def register_stats_command(app):

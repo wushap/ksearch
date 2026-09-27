@@ -2,7 +2,13 @@
 
 from ksearch.cli import kbase as _kbase
 
-KnowledgeBase = _kbase.KnowledgeBase
+
+def __getattr__(name: str):
+    """Lazily resolve KnowledgeBase from ksearch.knowledge.base."""
+    if name == "KnowledgeBase":
+        from ksearch.knowledge.base import KnowledgeBase
+        return KnowledgeBase
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _CompatProxy:
