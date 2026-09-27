@@ -12,6 +12,7 @@ from ksearch.cli_optimize import register_optimize_command
 from ksearch.cli_search import register_search_command
 from ksearch.cli.evals import register_eval_command
 from ksearch.cli.history import register_history_command
+from ksearch.cli.init import register_init_commands
 from ksearch.cli.repl import register_repl_command
 from ksearch.cli_system import (
     register_config_command,
@@ -19,6 +20,7 @@ from ksearch.cli_system import (
     register_stats_command,
 )
 from ksearch.cli.wiki import register_wiki_commands
+from ksearch.configuration import expand_path
 from ksearch.debug_logging import (
     finish_debug_session,
     log_event,
@@ -105,6 +107,23 @@ def root_callback(
 ):
     ctx.ensure_object(dict)
     ctx.obj["debug"] = debug
+
+    # First-run auto-trigger
+    config_path = expand_path("~/.ksearch/config.json")
+    if not os.path.exists(config_path):
+        argv = _root_argv(ctx)
+        skip_commands = {"init", "quickstart", "config", "--version", "--help", "-h"}
+        if argv and argv[0] not in skip_commands:
+            from ksearch.cli_common import console
+            from rich.panel import Panel
+            console.print(Panel(
+                "[bold]Welcome to ksearch![/bold]\n\n"
+                "No configuration found. Let's set things up.\n"
+                "Run [cyan]ksearch init[/cyan] for interactive setup, or "
+                "[cyan]ksearch quickstart[/cyan] for instant defaults.",
+                title="First Run",
+            ))
+
     if not debug:
         return
 
@@ -136,6 +155,7 @@ register_optimize_command(app)
 register_eval_command(app)
 register_history_command(app)
 register_repl_command(app)
+register_init_commands(app)
 
 
 def main():
